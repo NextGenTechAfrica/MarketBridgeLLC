@@ -47,6 +47,11 @@ function LoginContent() {
         const roleParam = searchParams?.get('role');
         if (roleParam === 'seller' || roleParam === 'student_seller') { setRole('seller'); setActiveTab('seller'); }
         else if (roleParam === 'buyer' || roleParam === 'student_buyer') { setRole('buyer'); setActiveTab('buyer'); }
+        const errorParam = searchParams?.get('error');
+        const messageParam = searchParams?.get('message');
+        if (errorParam) {
+            setError(messageParam ? decodeURIComponent(messageParam) : `Sign-in error: ${errorParam}`);
+        }
     }, [searchParams]);
 
     function getRoleDestination(r: string) {
@@ -86,13 +91,19 @@ function LoginContent() {
         setIsLoading(true);
         try {
             const emailToUse = normalizeIdentifier(formData.email);
-            const { data: userRecord } = await supabase.from('users').select('id, login_attempts, locked_until').eq('email', emailToUse).maybeSingle();
-            if (userRecord?.locked_until) {
-                const lockTime = new Date(userRecord.locked_until).getTime();
-                if (Date.now() < lockTime) { setError(`Account locked. Try again in ${Math.ceil((lockTime - Date.now()) / 60000)} minutes.`); setIsLoading(false); return; }
+            let userRecord: { id: string; login_attempts?: number | null; locked_until?: string | null } | null = null;
+            try {
+                const { data: rec } = await supabase.from('users').select('id, login_attempts, locked_until').eq('email', emailToUse).maybeSingle();
+                userRecord = rec;
+                if (userRecord?.locked_until) {
+                    const lockTime = new Date(userRecord.locked_until).getTime();
+                    if (Date.now() < lockTime) { setError(`Account locked. Try again in ${Math.ceil((lockTime - Date.now()) / 60000)} minutes.`); setIsLoading(false); return; }
+                }
+            } catch {
+                // Non-fatal: RLS or schema differences should never block sign-in
             }
             const loginPromise = supabase.auth.signInWithPassword({ email: emailToUse, password: formData.password });
-            const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Connection timed out.')), 8000));
+            const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Connection timed out. Please check your network and try again.')), 12000));
             const { data, error: signInError } = await Promise.race([loginPromise, timeoutPromise as any]);
 
             if (signInError) {
@@ -108,17 +119,31 @@ function LoginContent() {
                 else { setError(signInError.message || 'Login failed.'); }
                 return;
             }
-            if (userRecord?.login_attempts && userRecord.login_attempts > 0) { await supabase.from('users').update({ login_attempts: 0, locked_until: null }).eq('email', emailToUse); }
+            if (userRecord?.login_attempts && userRecord.login_attempts > 0) {
+                try { await supabase.from('users').update({ login_attempts: 0, locked_until: null }).eq('email', emailToUse); } catch { /* ignore */ }
+            }
             if (!data?.user) { setError('Login failed.'); return; }
 
-            let userRole = data.user.user_metadata?.role as string;
-            const { data: userData } = await supabase.from('users').select('role').eq('id', data.user.id).maybeSingle();
-            if (!userData?.role) {
-                const meta = data.user.user_metadata || {};
-                const healedRole = meta.role || 'buyer';
-                await supabase.from('users').upsert({ id: data.user.id, email: data.user.email ?? '', role: healedRole, display_name: `${meta.first_name || ''} ${meta.last_name || ''}`.trim() || data.user.email?.split('@')[0] || 'User', email_verified: !!data.user.email_confirmed_at, is_verified: false, is_verified_seller: false, coins_balance: healedRole === 'buyer' ? 100 : 0 }, { onConflict: 'id' });
-                userRole = healedRole;
-            } else { userRole = userData.role || userRole; }
+            let userRole = (data.user.user_metadata?.role as string) || 'buyer';
+            try {
+                const { data: userData } = await supabase.from('users').select('role').eq('id', data.user.id).maybeSingle();
+                if (!userData?.role) {
+                    const meta = data.user.user_metadata || {};
+                    const healedRole = meta.role || 'buyer';
+                    const displayName = `${meta.first_name || ''} ${meta.last_name || ''}`.trim() || meta.full_name || data.user.email?.split('@')[0] || 'User';
+                    await supabase.from('users').upsert({
+                        id: data.user.id,
+                        email: data.user.email ?? '',
+                        role: healedRole,
+                        display_name: displayName,
+                    }, { onConflict: 'id' });
+                    userRole = healedRole;
+                } else {
+                    userRole = userData.role || userRole;
+                }
+            } catch (healErr) {
+                console.warn('Non-fatal profile sync warning:', healErr);
+            }
             refreshUser(data.user.id).catch(err => console.warn('Context sync error:', err));
             router.replace(redirectUrl || getRoleDestination(userRole));
         } catch (err: any) { setError(err.message || 'Login failed.'); }
@@ -126,14 +151,14 @@ function LoginContent() {
     };
 
     if (loading) {
-        return <div className="min-h-screen bg-[#0A1628] flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-[#FF6200]" /></div>;
+        return <div className="min-h-screen bg-[#09090B] flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-[#FF6200]" /></div>;
     }
 
     // ─── Shared layout wrapper ────────────────────────────────────────────────
     const AuthShell = ({ children }: { children: React.ReactNode }) => (
-        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0B1120]">
+        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
             {/* Left panel — branding */}
-            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#0A1628] p-10 relative overflow-hidden">
+            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
                 <div className="relative z-10">
                     <Logo variant="sidebar" size="md" />
@@ -207,7 +232,7 @@ function LoginContent() {
                             className={cn(
                                 "flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2",
                                 activeTab === 'buyer'
-                                    ? "bg-white dark:bg-[#0F1A2E] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
+                                    ? "bg-white dark:bg-[#141414] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
                                     : "text-muted-foreground hover:text-foreground"
                             )}
                         >
@@ -220,7 +245,7 @@ function LoginContent() {
                             className={cn(
                                 "flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2",
                                 activeTab === 'seller'
-                                    ? "bg-white dark:bg-[#0F1A2E] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
+                                    ? "bg-white dark:bg-[#141414] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
                                     : "text-muted-foreground hover:text-foreground"
                             )}
                         >
@@ -248,7 +273,7 @@ function LoginContent() {
 
                             <div className="relative flex items-center justify-center py-1">
                                 <div className="absolute inset-x-0 h-px bg-zinc-200 dark:bg-white/10" />
-                                <span className="relative bg-[#F7F7F7] dark:bg-[#0B1120] px-3 text-xs text-muted-foreground">or</span>
+                                <span className="relative bg-[#F7F7F7] dark:bg-[#0A0A0A] px-3 text-xs text-muted-foreground">or</span>
                             </div>
 
                             <Button
@@ -438,7 +463,7 @@ function LoginContent() {
 
                 <div className="relative flex items-center justify-center py-1">
                     <div className="absolute inset-x-0 h-px bg-zinc-200 dark:bg-white/10" />
-                    <span className="relative bg-[#F7F7F7] dark:bg-[#0B1120] px-3 text-xs text-muted-foreground">or</span>
+                    <span className="relative bg-[#F7F7F7] dark:bg-[#0A0A0A] px-3 text-xs text-muted-foreground">or</span>
                 </div>
 
                 <Button
@@ -466,7 +491,7 @@ function LoginContent() {
 
 export default function LoginPage() {
     return (
-        <Suspense fallback={<div className="min-h-screen bg-[#0A1628] flex items-center justify-center"><Loader2 className="animate-spin h-8 w-8 text-[#FF6200]" /></div>}>
+        <Suspense fallback={<div className="min-h-screen bg-[#09090B] flex items-center justify-center"><Loader2 className="animate-spin h-8 w-8 text-[#FF6200]" /></div>}>
             <LoginContent />
         </Suspense>
     );

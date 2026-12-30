@@ -54,9 +54,9 @@ function ResetPasswordContent() {
     };
 
     return (
-        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0B1120]">
+        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
             {/* Left branding panel */}
-            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#0A1628] p-10 relative overflow-hidden">
+            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
                 <div className="relative z-10">
                     <Logo variant="sidebar" size="md" />
@@ -205,7 +205,7 @@ function ResetPasswordContent() {
 export default function ResetPasswordPage() {
     return (
         <Suspense fallback={
-            <div className="min-h-screen bg-[#0A1628] flex items-center justify-center">
+            <div className="min-h-screen bg-[#09090B] flex items-center justify-center">
                 <Loader2 className="h-8 w-8 animate-spin text-[#FF6200]" />
             </div>
         }>

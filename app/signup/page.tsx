@@ -19,22 +19,11 @@ type Role = 'student_buyer' | 'student_seller';
 
 // ─── Preserved exactly from original ─────────────────────────────────────────
 const UNIVERSITIES = [
-    'Baze University', 'Nile University of Nigeria', 'Veritas University',
-    'African University of Science & Technology', 'European University of Nigeria',
-    'Philomath University', 'Cosmopolitan University',
-    'Prime University Abuja', 'Bingham University', 'Other'
+    'Cosmopolitan University',
 ];
 
 const APPROVED_UNIVERSITIES = [
-    { name: 'Nile University', domain: 'nileuniversity.edu.ng' },
-    { name: 'Baze University', domain: 'bazeuniversity.edu.ng' },
-    { name: 'Veritas University', domain: 'veritas.edu.ng' },
-    { name: 'AUST', domain: 'aust.edu.ng' },
-    { name: 'Evangel University', domain: 'eun.edu.ng' },
-    { name: 'Philomath University', domain: 'philomath.edu.ng' },
     { name: 'Cosmopolitan University', domain: 'cosmopolitan.edu.ng' },
-    { name: 'Prime University', domain: 'primeuniversity.edu.ng' },
-    { name: 'Bingham University', domain: 'binghamuni.edu.ng' },
 ];
 
 function SignupContent() {
@@ -55,7 +44,7 @@ function SignupContent() {
 
     const [formData, setFormData] = useState({
         fullName: '', email: '', password: '', passwordConfirm: '',
-        university: '', otherUniversity: '',
+        university: 'Cosmopolitan University', otherUniversity: '',
         terms: false
     });
 
@@ -168,35 +157,51 @@ function SignupContent() {
 
         setIsLoading(true);
         try {
-            const { data: existingUser } = await supabase.from('users').select('id').eq('email', normalizedEmail).maybeSingle();
-            if (existingUser) { toast('Account already exists. Please log in.', 'error'); router.push(`/login?email=${encodeURIComponent(normalizedEmail)}`); return; }
-
             const { data, error } = await supabase.auth.signUp({
-                email: normalizedEmail, password: formData.password,
-                options: { data: { full_name: formData.fullName, role: 'buyer' }, emailRedirectTo: `${window.location.origin}/auth/callback` }
+                email: normalizedEmail,
+                password: formData.password,
+                options: {
+                    data: {
+                        full_name: formData.fullName.trim(),
+                        role: 'buyer',
+                        university: finalUniversity || 'Cosmopolitan University',
+                    },
+                    emailRedirectTo: `${window.location.origin}/auth/callback?role=buyer`,
+                },
             });
-            if (error) throw error;
+            if (error) {
+                const msg = error.message?.toLowerCase() ?? '';
+                if (msg.includes('already registered') || msg.includes('already exists')) {
+                    toast('Account already exists. Please log in.', 'error');
+                    router.push(`/login?email=${encodeURIComponent(normalizedEmail)}`);
+                    return;
+                }
+                throw error;
+            }
             if (data.user) {
-                const dbRole = 'buyer';
-
-                const { error: upsertError } = await supabase.from('users').upsert({
-                    id: data.user.id,
-                    email: normalizedEmail,
-                    display_name: formData.fullName.trim(),
-                    role: dbRole,
-                    university: finalUniversity,
-                    email_verified: false,
-                    is_verified: false,
-                    onboarding_complete: true,
-                    created_at: new Date().toISOString()
-                });
-
-                if (upsertError) {
-                    console.error('Signup Profile Upsert Error:', upsertError);
-                    throw new Error(`Database error saving new user profile: ${upsertError.message}`);
+                // Best-effort profile sync — when email confirmation is required, there is no
+                // active session yet so RLS may reject client-side upserts; the DB trigger and
+                // /auth/callback handle authoritative provisioning.
+                try {
+                    const { error: upsertError } = await supabase.from('users').upsert({
+                        id: data.user.id,
+                        email: normalizedEmail,
+                        display_name: formData.fullName.trim(),
+                        role: 'buyer',
+                        university: finalUniversity || 'Cosmopolitan University',
+                    }, { onConflict: 'id' });
+                    if (upsertError) {
+                        console.warn('Non-fatal signup profile sync warning:', upsertError.message);
+                    }
+                } catch (syncErr) {
+                    console.warn('Non-fatal signup profile sync error:', syncErr);
                 }
 
-                router.push(`/verify-email?email=${encodeURIComponent(normalizedEmail)}`);
+                if (data.session) {
+                    router.push('/marketplace');
+                } else {
+                    router.push(`/verify-email?email=${encodeURIComponent(normalizedEmail)}`);
+                }
             }
         } catch (error: any) { toast(error.message || 'Registration failed', 'error'); }
         finally { setIsLoading(false); }
@@ -204,9 +209,9 @@ function SignupContent() {
 
     // ─── Shared layout wrapper ────────────────────────────────────────────────
     const AuthShell = ({ children, title, subtitle }: { children: React.ReactNode; title?: string; subtitle?: string }) => (
-        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0B1120]">
+        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
             {/* Left branding panel */}
-            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#0A1628] p-10 relative overflow-hidden">
+            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
                 <div className="relative z-10">
                     <Logo variant="sidebar" size="md" />
@@ -239,6 +244,15 @@ function SignupContent() {
 
             {/* Right form panel */}
             <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10 overflow-y-auto relative">
+                <div className="absolute top-5 left-5 z-20">
+                    <Link
+                        href="/"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-white/10"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        Back
+                    </Link>
+                </div>
                 <div className="absolute top-5 right-5 z-20">
                     <ThemeToggle />
                 </div>
@@ -284,7 +298,7 @@ function SignupContent() {
                             className={cn(
                                 "flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2",
                                 activeTab === 'buyer'
-                                    ? "bg-white dark:bg-[#0F1A2E] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
+                                    ? "bg-white dark:bg-[#141414] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
                                     : "text-muted-foreground hover:text-foreground"
                             )}
                         >
@@ -296,7 +310,7 @@ function SignupContent() {
                             className={cn(
                                 "flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2",
                                 activeTab === 'seller'
-                                    ? "bg-white dark:bg-[#0F1A2E] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
+                                    ? "bg-white dark:bg-[#141414] text-foreground shadow-sm border border-zinc-200 dark:border-white/10"
                                     : "text-muted-foreground hover:text-foreground"
                             )}
                         >
@@ -327,7 +341,7 @@ function SignupContent() {
 
                             <div className="relative flex items-center justify-center py-1">
                                 <div className="absolute inset-x-0 h-px bg-zinc-200 dark:bg-white/10" />
-                                <span className="relative bg-[#F7F7F7] dark:bg-[#0B1120] px-3 text-xs text-muted-foreground">or</span>
+                                <span className="relative bg-[#F7F7F7] dark:bg-[#0A0A0A] px-3 text-xs text-muted-foreground">or</span>
                             </div>
 
                             <Button
@@ -551,7 +565,7 @@ function SignupContent() {
 
             <div className="relative flex items-center justify-center py-2 mt-2">
                 <div className="absolute inset-x-0 h-px bg-zinc-200 dark:bg-white/10" />
-                <span className="relative bg-[#F7F7F7] dark:bg-[#0B1120] px-3 text-xs text-muted-foreground">or</span>
+                <span className="relative bg-[#F7F7F7] dark:bg-[#0A0A0A] px-3 text-xs text-muted-foreground">or</span>
             </div>
 
             <Button
@@ -577,7 +591,7 @@ function SignupContent() {
 
 export default function SignupPage() {
     return (
-        <Suspense fallback={<div className="min-h-screen bg-[#0A1628] flex items-center justify-center"><Loader2 className="animate-spin h-8 w-8 text-[#FF6200]" /></div>}>
+        <Suspense fallback={<div className="min-h-screen bg-[#09090B] flex items-center justify-center"><Loader2 className="animate-spin h-8 w-8 text-[#FF6200]" /></div>}>
             <SignupContent />
         </Suspense>
     );

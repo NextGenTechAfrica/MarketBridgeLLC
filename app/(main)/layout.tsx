@@ -4,7 +4,6 @@ import React from 'react';
 import { Header } from '@/components/header';
 import { Footer } from '@/components/footer';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
-import { LocationConsentModal } from '@/components/LocationConsentModal';
 import { Zap } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
@@ -38,8 +37,6 @@ export default function MainLayout({
 
     return (
         <div className="flex flex-col min-h-screen">
-            <LocationConsentModal />
-
             {!isDashboard && <Header />}
             <main className={`flex-1 pt-16 ${!isDashboard ? 'pb-16 md:pb-0' : ''}`}>{children}</main>
             {!isDashboard && <Footer />}

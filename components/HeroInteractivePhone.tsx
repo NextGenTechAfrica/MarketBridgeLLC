@@ -217,7 +217,7 @@ export function HeroInteractivePhone() {
             </div>
 
             {/* Bottom Right Floating Badge: ETA */}
-            <div className="absolute -bottom-2 -right-2 sm:-right-4 z-20 bg-[#0A1628] text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-white/10 hidden sm:flex items-center gap-2.5 rotate-[2deg]">
+            <div className="absolute -bottom-2 -right-2 sm:-right-4 z-20 bg-[#09090B] text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-white/10 hidden sm:flex items-center gap-2.5 rotate-[2deg]">
                 <Zap className="w-5 h-5 text-[#FF6200]" />
                 <div className="text-left">
                     <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">ETA To You</p>

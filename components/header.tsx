@@ -64,7 +64,7 @@ export const Header = () => {
     };
 
     return (
-        <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-zinc-200 dark:border-white/10 shadow-sm transition-colors">
+        <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md border-b border-zinc-200 dark:border-white/10 shadow-sm transition-colors">
             {/* ─── 1. Compact Top Utility Bar (Tokosm / Tokopedia Inspiration) ─── */}
             <div className="hidden lg:block border-b border-zinc-100 dark:border-white/5 bg-zinc-50/80 dark:bg-[#080D1A]/80 py-1.5 px-4 sm:px-6 text-xs text-zinc-500 dark:text-zinc-400">
                 <div className="max-w-7xl mx-auto flex items-center justify-between">
@@ -127,7 +127,7 @@ export const Header = () => {
                             <DropdownMenuContent
                                 align="start"
                                 sideOffset={8}
-                                className="w-64 bg-white dark:bg-[#0F1A2E] border border-zinc-200 dark:border-white/10 p-2 shadow-2xl rounded-2xl z-[999]"
+                                className="w-64 bg-white dark:bg-[#141414] border border-zinc-200 dark:border-white/10 p-2 shadow-2xl rounded-2xl z-[999]"
                             >
                                 <div className="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500 border-b border-zinc-100 dark:border-white/5 mb-1">
                                     Campus Categories
@@ -241,7 +241,7 @@ export const Header = () => {
                                     <DropdownMenuContent
                                         align="end"
                                         sideOffset={8}
-                                        className="w-64 bg-white dark:bg-[#0F1A2E] border border-zinc-200 dark:border-white/10 p-1.5 text-zinc-900 dark:text-white z-[999] shadow-2xl rounded-2xl"
+                                        className="w-64 bg-white dark:bg-[#141414] border border-zinc-200 dark:border-white/10 p-1.5 text-zinc-900 dark:text-white z-[999] shadow-2xl rounded-2xl"
                                     >
                                         <div className="px-3 py-3 mb-1 border-b border-zinc-100 dark:border-white/5 bg-zinc-50/50 dark:bg-white/5 rounded-xl">
                                             <p className="text-sm font-bold text-zinc-900 dark:text-white truncate">{user.displayName || 'MarketBridge User'}</p>
@@ -341,7 +341,7 @@ export const Header = () => {
 
             {/* ─── 3. Mobile Slide-down Drawer ─── */}
             {mobileMenuOpen && (
-                <div className="fixed top-16 left-0 right-0 z-[99] bg-white dark:bg-[#0B1120] border-b border-zinc-200 dark:border-white/10 px-5 py-6 flex flex-col gap-4 md:hidden shadow-2xl max-h-[calc(100vh-4rem)] overflow-y-auto">
+                <div className="fixed top-16 left-0 right-0 z-[99] bg-white dark:bg-[#0A0A0A] border-b border-zinc-200 dark:border-white/10 px-5 py-6 flex flex-col gap-4 md:hidden shadow-2xl max-h-[calc(100vh-4rem)] overflow-y-auto">
                     {/* Location Node Selector */}
                     <button
                         type="button"

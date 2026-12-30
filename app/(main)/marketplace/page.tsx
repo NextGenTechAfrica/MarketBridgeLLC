@@ -23,11 +23,7 @@ import { ListingCard } from '@/components/listings/ListingCard';
 const supabase = createClient();
 
 const UNIVERSITIES = [
-    { id: 'all', name: 'All Campuses', short: 'All' },
-    { id: 'baze', name: 'Baze University', short: 'Baze' },
-    { id: 'nile', name: 'Nile University of Nigeria', short: 'Nile' },
-    { id: 'veritas', name: 'Veritas University', short: 'Veritas' },
-    { id: 'uniabuja', name: 'University of Abuja', short: 'UniAbuja' },
+    { id: 'cosmopolitan', name: 'Cosmopolitan University', short: 'Cosmopolitan' },
 ];
 
 const CONDITIONS = [

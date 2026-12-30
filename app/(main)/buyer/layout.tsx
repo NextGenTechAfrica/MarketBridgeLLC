@@ -72,14 +72,14 @@ export default function BuyerLayout({
 
     if (loading) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-[#F8F9FA] dark:bg-[#0B1120]">
+            <div className="min-h-screen flex items-center justify-center bg-[#F8F9FA] dark:bg-[#0A0A0A]">
                 <Loader2 className="h-8 w-8 animate-spin text-[#FF6200]" />
             </div>
         );
     }
 
     return (
-        <div className="flex min-h-screen bg-[#F8F9FA] dark:bg-[#0B1120] text-slate-900 dark:text-white">
+        <div className="flex min-h-screen bg-[#F8F9FA] dark:bg-[#0A0A0A] text-slate-900 dark:text-white">
             {/* Desktop Fixed Dark Sidebar (Image 2 Left) */}
             <aside className="hidden md:block w-[260px] fixed h-full z-20">
                 <Sidebar items={buyerItems} quickActions={buyerQuickActions} title="Buyer Dashboard" />
@@ -88,7 +88,7 @@ export default function BuyerLayout({
             {/* Main Content Area */}
             <div className="flex-1 md:ml-[260px] flex flex-col min-w-0">
                 {/* Top Bar (Image 2 Left) */}
-                <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md px-4 sm:px-6 lg:px-8">
+                <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md px-4 sm:px-6 lg:px-8">
                     {/* Mobile Hamburger & Logo */}
                     <div className="flex items-center gap-3 md:hidden">
                         <Sheet>

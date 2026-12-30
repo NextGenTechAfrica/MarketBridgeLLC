@@ -64,7 +64,7 @@ export const MobileBottomNav = () => {
     ];
 
     return (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[90] bg-white dark:bg-[#0B1120] border-t border-zinc-200 dark:border-white/5 h-[72px] px-2 safe-area-bottom">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[90] bg-white dark:bg-[#0A0A0A] border-t border-zinc-200 dark:border-white/5 h-[72px] px-2 safe-area-bottom">
             <div className="flex h-full items-center justify-around max-w-lg mx-auto">
                 {navItems.filter(item => item.show).map((item) => {
                     const isActive = pathname === item.href;

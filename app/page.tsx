@@ -22,11 +22,7 @@ import { Button } from '@/components/ui/button';
 const supabase = createClient();
 
 const CAMPUSES = [
-    { id: 'all', name: 'All Campuses', short: 'All' },
-    { id: 'baze', name: 'Baze University', short: 'Baze' },
-    { id: 'nile', name: 'Nile University of Nigeria', short: 'Nile' },
-    { id: 'veritas', name: 'Veritas University', short: 'Veritas' },
-    { id: 'uniabuja', name: 'University of Abuja', short: 'UniAbuja' },
+    { id: 'cosmopolitan', name: 'Cosmopolitan University', short: 'Cosmopolitan' },
 ];
 
 const POPULAR_SEARCHES = [
@@ -37,7 +33,7 @@ export default function HomePage() {
     const { user } = useAuth();
     const router = useRouter();
     const [searchQuery, setSearchQuery] = useState('');
-    const [selectedCampus, setSelectedCampus] = useState('all');
+    const [selectedCampus, setSelectedCampus] = useState('cosmopolitan');
     const [trendingListings, setTrendingListings] = useState<any[]>([]);
     const [loadingTrending, setLoadingTrending] = useState(true);
 
@@ -339,7 +335,7 @@ export default function HomePage() {
 
                 {/* ─── 5. TURN YOUR HUSTLE INTO A STOREFRONT (Seller Callout) ─── */}
                 <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-16">
-                    <div className="bg-gradient-to-r from-slate-900 to-[#0A1628] rounded-[2.5rem] p-8 sm:p-12 text-white border border-white/10 shadow-2xl relative overflow-hidden flex flex-col lg:flex-row items-center justify-between gap-10">
+                    <div className="bg-gradient-to-r from-slate-900 to-[#09090B] rounded-[2.5rem] p-8 sm:p-12 text-white border border-white/10 shadow-2xl relative overflow-hidden flex flex-col lg:flex-row items-center justify-between gap-10">
                         <div className="space-y-4 max-w-xl z-10 text-left">
                             <span className="inline-block px-3 py-1 rounded-full bg-[#FF6200]/20 border border-[#FF6200]/40 text-[#FF6200] text-xs font-bold uppercase tracking-wider">
                                 Sell on MarketBridge

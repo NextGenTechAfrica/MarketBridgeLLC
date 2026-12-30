@@ -27,7 +27,7 @@ export function DashboardHeader({ title, sidebarItems }: DashboardHeaderProps) {
     const pathname = usePathname();
 
     return (
-        <header className="sticky top-0 z-40 flex h-16 w-full items-center justify-between border-b border-zinc-200 dark:border-white/5 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md px-4 md:px-8">
+        <header className="sticky top-0 z-40 flex h-16 w-full items-center justify-between border-b border-zinc-200 dark:border-white/5 bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md px-4 md:px-8">
             <div className="flex items-center gap-4">
                 <Sheet>
                     <SheetTrigger asChild>
@@ -66,7 +66,7 @@ export function DashboardHeader({ title, sidebarItems }: DashboardHeaderProps) {
                                 {(user?.displayName || user?.email || 'U').charAt(0).toUpperCase()}
                             </div>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" sideOffset={12} className="w-56 bg-white dark:bg-[#0F1A2E] border border-zinc-200 dark:border-white/10 p-1.5 z-[999] rounded-xl shadow-2xl">
+                        <DropdownMenuContent align="end" sideOffset={12} className="w-56 bg-white dark:bg-[#141414] border border-zinc-200 dark:border-white/10 p-1.5 z-[999] rounded-xl shadow-2xl">
                             <div className="px-3 py-3 mb-1 border-b border-zinc-100 dark:border-white/5">
                                 <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">Your Profile</p>
                                 <p className="text-sm font-bold truncate text-foreground">{user?.displayName}</p>
