@@ -3,7 +3,26 @@
 -- Additive only — does not alter or remove existing Paystack columns/tables.
 -- =========================================================================
 
--- 1. Add HarePay escrow tracking columns to public.orders
+-- 1. Ensure public.orders allows HarePay escrow stages & add tracking columns
+DO $$
+DECLARE
+  c_name TEXT;
+BEGIN
+  IF to_regclass('public.orders') IS NULL THEN
+    RAISE EXCEPTION 'public.orders does not exist. Run BACKEND_RESTORE_MASTER.sql first to initialize the base MarketBridge schema.';
+  END IF;
+
+  -- Drop legacy narrow status CHECK constraint if present so HarePay stages work
+  FOR c_name IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'public.orders'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%status%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.orders DROP CONSTRAINT %I', c_name);
+  END LOOP;
+END $$;
+
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS payment_provider TEXT,
   ADD COLUMN IF NOT EXISTS harepay_checkout_session_id TEXT,
@@ -26,7 +45,10 @@ ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS harepay_currency TEXT DEFAULT 'NGN',
   ADD COLUMN IF NOT EXISTS harepay_dispute_hold BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS harepay_dispute_hold_reason TEXT,
-  ADD COLUMN IF NOT EXISTS delivery_confirmed_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS delivery_confirmed_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS refund_reason TEXT,
+  ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_orders_harepay_checkout_session
   ON public.orders (harepay_checkout_session_id)
@@ -35,6 +57,16 @@ CREATE INDEX IF NOT EXISTS idx_orders_harepay_checkout_session
 CREATE INDEX IF NOT EXISTS idx_orders_harepay_payment_intent
   ON public.orders (harepay_payment_intent_id)
   WHERE harepay_payment_intent_id IS NOT NULL;
+
+-- Ensure public.profiles exists before referencing it in RLS policies
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT,
+  role TEXT DEFAULT 'buyer',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 -- 2. Idempotency log for inbound HarePay webhooks
 CREATE TABLE IF NOT EXISTS public.harepay_webhook_events (

@@ -79,7 +79,7 @@ export const Footer = () => {
                 <div className="pt-8 border-t border-white/10 flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-slate-400">
                     <div className="flex flex-col gap-1.5 items-center md:items-start text-center md:text-left">
                         <p className="text-slate-300">&copy; {new Date().getFullYear()} MarketBridge. All rights reserved.</p>
-                        <p className="text-slate-400">A platform operated by NextGen Tech</p>
+                        <p className="text-slate-400">A platform operated by Narvick Technologies</p>
                     </div>
                     <div className="flex gap-6 items-center">
                         <span className="text-[#FF6200] flex items-center gap-2 text-xs font-semibold">

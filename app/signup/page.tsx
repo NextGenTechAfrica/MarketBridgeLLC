@@ -234,7 +234,7 @@ function SignupContent() {
                         ))}
                     </div>
                 </div>
-                <p className="relative z-10 text-white/20 text-xs">A platform operated by NextGen Tech</p>
+                <p className="relative z-10 text-white/20 text-xs">A platform operated by Narvick Technologies</p>
             </div>
 
             {/* Right form panel */}

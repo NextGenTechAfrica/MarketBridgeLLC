@@ -161,11 +161,20 @@ function LoginContent() {
                         ))}
                     </div>
                 </div>
-                <p className="relative z-10 text-white/20 text-xs">A platform operated by NextGen Tech</p>
+                <p className="relative z-10 text-white/20 text-xs">A platform operated by Narvick Technologies</p>
             </div>
 
             {/* Right panel — form */}
             <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10 overflow-y-auto relative">
+                <div className="absolute top-5 left-5 z-20">
+                    <Link
+                        href="/"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-white/10"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        Back
+                    </Link>
+                </div>
                 <div className="absolute top-5 right-5 z-20">
                     <ThemeToggle />
                 </div>

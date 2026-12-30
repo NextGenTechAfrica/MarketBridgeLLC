@@ -27,7 +27,7 @@ export default function RefundPage() {
                         Last Updated: February 16, 2026 | Version: 1.0 (Beta)
                     </p>
                     <p className="text-white text-sm font-medium mt-2">
-                        MarketBridge, a platform operated by NextGen Tech, processes escrow refunds via HarePay.
+                        MarketBridge, a platform operated by Narvick Technologies, processes escrow refunds via HarePay.
                     </p>
                 </div>
 
