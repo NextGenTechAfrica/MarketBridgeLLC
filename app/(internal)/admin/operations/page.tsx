@@ -424,7 +424,7 @@ export default function OperationsAdminPage() {
                             {revenue.transactions.slice(0, 15).map(txn => (
                                 <div key={txn.id} className="flex flex-col md:flex-row justify-between items-start md:items-center p-5 bg-muted/30 rounded-2xl border border-border/50 gap-4">
                                     <div>
-                                        <p className="font-black text-sm font-mono">{txn.paystack_reference || 'LEGACY'}</p>
+                                        <p className="font-black text-sm font-mono">{txn.provider_ref || txn.harepay_payment_intent_id || txn.harepay_checkout_session_id || 'HAREPAY'}</p>
                                         <p className="text-[10px] text-muted-foreground font-bold">{txn.seller?.display_name || 'Seller'}</p>
                                     </div>
                                     <div className="text-right">

@@ -1,13 +1,20 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
-import { paystackClient } from '@/lib/payment/paystack';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { harePayClient, HarePayError } from '@/lib/payment/harepay';
+import {
+  computeRemainingHeldMinor,
+  deriveEscrowState,
+  getAuthenticatedUser,
+} from '@/lib/payment/harepay-auth';
 import { EscrowStage, canTransition } from '@/lib/escrow/state-machine';
 import { rateLimit } from '@/lib/rate-limit';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface ReleaseRequestBody {
-  userId: string;
+  amountMinor?: number;
+  reason?: string;
+  idempotencyKey?: string;
 }
 
 interface OrderRow {
@@ -18,6 +25,12 @@ interface OrderRow {
   amount: number;
   seller_payout: number | null;
   escrow_fee: number | null;
+  harepay_dispute_hold: boolean | null;
+  harepay_held_amount_minor: number | null;
+  harepay_released_amount_minor: number | null;
+  harepay_refunded_amount_minor: number | null;
+  harepay_currency: string | null;
+  delivery_confirmed_at: string | null;
   escrow_transactions: EscrowTransactionRow[];
   seller: SellerRow | null;
 }
@@ -28,12 +41,14 @@ interface EscrowTransactionRow {
 }
 
 interface SellerRow {
-  paystack_recipient_code: string | null;
+  bank_code: string | null;
+  account_number: string | null;
+  account_name: string | null;
 }
 
 // ─── Route ────────────────────────────────────────────────────────────────────
 
-// POST /api/escrow/[id]/release
+// POST /api/escrow/[id]/release (HarePay)
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -41,29 +56,29 @@ export async function POST(
   try {
     const { id: orderId } = await params;
 
-    // ── Rate limit: 3 attempts per order per 60 s ─────────────────────────
+    // Rate limit: 3 attempts per order per 60 s
     const allowed = await rateLimit(`release:${orderId}`, 3, 60);
     if (!allowed) {
-      return NextResponse.json({ error: 'Too many requests. Please wait before retrying.' }, { status: 429 });
+      return NextResponse.json(
+        { error: 'Too many requests. Please wait before retrying.' },
+        { status: 429 }
+      );
     }
 
-    // ── Parse body ────────────────────────────────────────────────────────
-    let body: ReleaseRequestBody;
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    let body: ReleaseRequestBody = {};
     try {
-      body = (await req.json()) as ReleaseRequestBody;
+      const text = await req.text();
+      body = text ? (JSON.parse(text) as ReleaseRequestBody) : {};
     } catch {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
 
-    const { userId } = body;
-    if (!userId) {
-      return NextResponse.json({ error: 'userId is required' }, { status: 400 });
-    }
-
-    const supabase = await createServerSupabaseClient();
-
-    // ── 1. Fetch order with related data ──────────────────────────────────
-    const { data: order, error: orderError } = await supabase
+    const { data: order, error: orderError } = await supabaseAdmin
       .from('orders')
       .select(`
         id,
@@ -73,8 +88,14 @@ export async function POST(
         amount,
         seller_payout,
         escrow_fee,
+        harepay_dispute_hold,
+        harepay_held_amount_minor,
+        harepay_released_amount_minor,
+        harepay_refunded_amount_minor,
+        harepay_currency,
+        delivery_confirmed_at,
         escrow_transactions ( id, status ),
-        seller:seller_id ( paystack_recipient_code )
+        seller:seller_id ( bank_code, account_number, account_name )
       `)
       .eq('id', orderId)
       .single();
@@ -85,16 +106,22 @@ export async function POST(
 
     const typedOrder = order as unknown as OrderRow;
 
-    // ── 2. Authorization: only the buyer can confirm delivery ─────────────
-    if (typedOrder.buyer_id !== userId) {
+    const isBuyer = typedOrder.buyer_id === user.id;
+    if (!isBuyer && !user.isAdmin) {
       return NextResponse.json(
         { error: 'Only the buyer can confirm delivery and release funds' },
         { status: 403 }
       );
     }
 
-    // ── 3. State validation: must be DELIVERED to release ─────────────────
-    if (!canTransition(typedOrder.status, EscrowStage.COMPLETED)) {
+    if (typedOrder.harepay_dispute_hold) {
+      return NextResponse.json(
+        { error: 'Order is under a manual dispute hold. Funds cannot be released.' },
+        { status: 409 }
+      );
+    }
+
+    if (!user.isAdmin && !canTransition(typedOrder.status, EscrowStage.COMPLETED)) {
       return NextResponse.json(
         {
           error: `Cannot release from status "${typedOrder.status}". Order must be in "${EscrowStage.DELIVERED}" state.`,
@@ -103,7 +130,6 @@ export async function POST(
       );
     }
 
-    // ── 4. Verify held escrow funds exist ─────────────────────────────────
     const escrowTx = typedOrder.escrow_transactions?.[0];
     if (!escrowTx || escrowTx.status !== 'held') {
       return NextResponse.json(
@@ -112,74 +138,135 @@ export async function POST(
       );
     }
 
-    // ── 5. Verify seller has a payout recipient ───────────────────────────
-    const recipientCode = typedOrder.seller?.paystack_recipient_code;
-    if (!recipientCode) {
+    const seller = typedOrder.seller;
+    if (!seller?.bank_code || !seller?.account_number || !seller?.account_name) {
       return NextResponse.json(
-        { error: 'Seller has not set up a bank account for payouts. Contact support.' },
+        { error: 'Seller has not set up a bank account for HarePay payouts. Contact support.' },
         { status: 422 }
       );
     }
 
-    // ── 6. Calculate payout amount ────────────────────────────────────────
-    const sellerPayout =
-      typedOrder.seller_payout ??
-      typedOrder.amount - (typedOrder.escrow_fee ?? 0);
+    const fallbackMinor = Math.round(
+      (typedOrder.seller_payout ?? typedOrder.amount - (typedOrder.escrow_fee ?? 0)) * 100
+    );
+    const heldMinor = Number(typedOrder.harepay_held_amount_minor ?? 0);
+    const remainingMinor =
+      heldMinor > 0 ? computeRemainingHeldMinor(typedOrder) : fallbackMinor;
 
-    if (sellerPayout <= 0) {
-      return NextResponse.json({ error: 'Invalid payout amount calculated' }, { status: 422 });
-    }
-
-    // ── 7. Execute Paystack transfer to seller's bank ─────────────────────
-    const transferRef = `mb_payout_${orderId}_${Date.now()}`;
-    const transferResult = await paystackClient.createTransfer({
-      recipient: recipientCode,
-      amount: Math.round(sellerPayout * 100), // kobo
-      reason: `Payout for order #${orderId}`,
-      reference: transferRef,
-    });
-
-    if (!transferResult.status) {
+    const releaseAmountMinor = body.amountMinor ?? remainingMinor;
+    if (releaseAmountMinor <= 0 || releaseAmountMinor > remainingMinor) {
       return NextResponse.json(
-        { error: `Transfer initiation failed: ${transferResult.message}` },
-        { status: 502 }
+        { error: `Invalid payout amount (${releaseAmountMinor}). Remaining held: ${remainingMinor}.` },
+        { status: 400 }
       );
     }
 
-    // ── 8. Update escrow_transaction → releasing ──────────────────────────
-    await supabase
+    if (!user.isAdmin && releaseAmountMinor < remainingMinor) {
+      return NextResponse.json(
+        { error: 'Only admins can perform partial releases' },
+        { status: 403 }
+      );
+    }
+
+    const currency = (typedOrder.harepay_currency || 'NGN').toUpperCase();
+    const isPartial = releaseAmountMinor < remainingMinor;
+    const idempotencyKey =
+      body.idempotencyKey ??
+      harePayClient.generateIdempotencyKey(
+        'release',
+        `${orderId}-${Number(typedOrder.harepay_released_amount_minor ?? 0)}-${releaseAmountMinor}`
+      );
+
+    // Execute HarePay payout to seller's bank account
+    const { data: payout, status: httpStatus, idempotentReplayed } =
+      await harePayClient.createPayout(
+        {
+          amount: { amount: releaseAmountMinor, currency },
+          rail: 'bank',
+          destination: {
+            kind: 'bank',
+            bank_code: seller.bank_code,
+            account_no: seller.account_number,
+            account_name: seller.account_name,
+          },
+        },
+        idempotencyKey
+      );
+
+    const nextReleasedMinor =
+      Number(typedOrder.harepay_released_amount_minor ?? 0) + releaseAmountMinor;
+    const nextEscrowState = deriveEscrowState({
+      heldMinor: heldMinor > 0 ? heldMinor : releaseAmountMinor,
+      releasedMinor: nextReleasedMinor,
+      refundedMinor: Number(typedOrder.harepay_refunded_amount_minor ?? 0),
+      disputeHold: false,
+    });
+    const now = new Date().toISOString();
+    const payoutRef = typeof payout?.id === 'string' ? payout.id : payout?.reference ?? null;
+
+    await supabaseAdmin
       .from('escrow_transactions')
       .update({
-        status: 'releasing',
-        paystack_transfer_ref: transferResult.data.reference,
-        released_at: new Date().toISOString(),
+        status: nextEscrowState === 'RELEASED' ? 'releasing' : 'held',
+        released_at: nextEscrowState === 'RELEASED' ? now : undefined,
       })
       .eq('id', escrowTx.id);
 
-    // ── 9. Update order → completed ───────────────────────────────────────
-    await supabase
+    await supabaseAdmin
       .from('orders')
       .update({
-        status: EscrowStage.COMPLETED,
-        completed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        status: nextEscrowState === 'RELEASED' ? EscrowStage.COMPLETED : typedOrder.status,
+        payment_provider: 'harepay',
+        harepay_released_amount_minor: nextReleasedMinor,
+        harepay_escrow_state: nextEscrowState,
+        completed_at: nextEscrowState === 'RELEASED' ? now : undefined,
+        updated_at: now,
       })
       .eq('id', orderId);
 
-    // ── 10. Award MarketCoins (buyer: 1 MC per ₦100, seller: 10 MC) ───────
-    await awardMarketCoins(supabase, {
-      buyerId: typedOrder.buyer_id,
-      sellerId: typedOrder.seller_id,
-      amount: typedOrder.amount,
-      orderId,
+    await supabaseAdmin.from('harepay_escrow_actions').insert({
+      order_id: orderId,
+      actor_id: user.id,
+      action_type: isPartial ? 'partial_release' : 'full_release',
+      amount_minor: releaseAmountMinor,
+      currency,
+      idempotency_key: idempotencyKey,
+      provider_ref: payoutRef,
+      status: payout?.status === 'completed' || payout?.status === 'succeeded' ? 'completed' : 'pending',
+      reason: body.reason ?? (isPartial ? 'Admin partial release' : 'Delivery confirmed full release'),
+      metadata: { harepay_http_status: httpStatus, idempotent_replayed: idempotentReplayed },
+      created_at: now,
     });
 
-    return NextResponse.json({
-      success: true,
-      message: 'Delivery confirmed. Funds are being released to the seller.',
-      transferReference: transferResult.data.reference,
-    });
+    if (nextEscrowState === 'RELEASED') {
+      await awardMarketCoins({
+        buyerId: typedOrder.buyer_id,
+        sellerId: typedOrder.seller_id,
+        amount: typedOrder.amount,
+        orderId,
+      });
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: isPartial
+          ? 'Partial release initiated via HarePay.'
+          : 'Delivery confirmed. Funds are being released to the seller via HarePay.',
+        payoutId: payoutRef,
+        escrowState: nextEscrowState,
+        idempotencyKey,
+        idempotentReplayed,
+      },
+      { status: httpStatus === 202 ? 202 : 200 }
+    );
   } catch (error: unknown) {
+    if (error instanceof HarePayError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status >= 400 && error.status < 600 ? error.status : 502 }
+      );
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('Release Escrow Error:', error);
     return NextResponse.json({ error: message }, { status: 500 });
@@ -188,30 +275,27 @@ export async function POST(
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-interface AwardCoinsParams {
+async function awardMarketCoins({
+  buyerId,
+  sellerId,
+  amount,
+  orderId,
+}: {
   buyerId: string;
   sellerId: string;
   amount: number;
   orderId: string;
-}
-
-async function awardMarketCoins(
-  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
-  { buyerId, sellerId, amount, orderId }: AwardCoinsParams
-): Promise<void> {
-  // Buyer: 1 MC per ₦100 spent
+}): Promise<void> {
   const buyerCoins = Math.floor(amount / 100);
-  // Seller: 10 MC per completed sale
   const sellerCoins = 10;
 
   await Promise.allSettled([
-    incrementCoins(supabase, buyerId, buyerCoins, 'purchase', orderId),
-    incrementCoins(supabase, sellerId, sellerCoins, 'sale', orderId),
+    incrementCoins(buyerId, buyerCoins, 'purchase', orderId),
+    incrementCoins(sellerId, sellerCoins, 'sale', orderId),
   ]);
 }
 
 async function incrementCoins(
-  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
   userId: string,
   amount: number,
   type: string,
@@ -219,7 +303,7 @@ async function incrementCoins(
 ): Promise<void> {
   if (!userId || amount <= 0) return;
 
-  const { data: user } = await supabase
+  const { data: user } = await supabaseAdmin
     .from('users')
     .select('coins_balance, coins_lifetime_earned')
     .eq('id', userId)
@@ -230,7 +314,7 @@ async function incrementCoins(
   const newBalance = ((user as { coins_balance: number | null }).coins_balance ?? 0) + amount;
   const newLifetime = ((user as { coins_lifetime_earned: number | null }).coins_lifetime_earned ?? 0) + amount;
 
-  await supabase
+  await supabaseAdmin
     .from('users')
     .update({
       coins_balance: newBalance,
@@ -239,7 +323,7 @@ async function incrementCoins(
     })
     .eq('id', userId);
 
-  await supabase.from('coin_transactions').insert({
+  await supabaseAdmin.from('coin_transactions').insert({
     user_id: userId,
     amount,
     type,

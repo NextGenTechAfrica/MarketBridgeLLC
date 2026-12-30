@@ -94,7 +94,7 @@ export default function PublicMarketplaceClient() {
                         Buy & Sell <br /><span className="text-[#FF6200]">Anything</span> in Nigeria
                     </h1>
                     <p className="text-zinc-400 text-lg font-medium max-w-xl mx-auto">
-                        Electronics, fashion, vehicles, home goods, and services – all secured by Paystack.
+                        Electronics, fashion, vehicles, home goods, and services – all secured by HarePay escrow.
                     </p>
 
                     <form onSubmit={handleSearch} className="flex items-center gap-3 max-w-2xl mx-auto w-full">

@@ -53,7 +53,6 @@ interface Listing {
         phone_number?: string;
         subscription_plan?: string;
         university?: string;
-        paystack_subaccount_code?: string;
     };
     created_at: string;
     make?: string;
@@ -211,8 +210,7 @@ export default function ListingDetailContent() {
                         store_type,
                         phone_number,
                         subscription_plan,
-                        university,
-                        paystack_subaccount_code
+                        university
                     )
                 `)
                 .eq('id', listingId)
@@ -232,7 +230,7 @@ export default function ListingDetailContent() {
                 if (simpleListing) {
                     const { data: dealerData } = await supabase
                         .from('users')
-                        .select('id, display_name, is_verified, photo_url, store_type, phone_number, subscription_plan, university, paystack_subaccount_code')
+                        .select('id, display_name, is_verified, photo_url, store_type, phone_number, subscription_plan, university')
                         .eq('id', simpleListing.dealer_id)
                         .single();
 

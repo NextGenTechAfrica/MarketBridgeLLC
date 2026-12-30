@@ -27,7 +27,7 @@ export default function RefundPage() {
                         Last Updated: February 16, 2026 | Version: 1.0 (Beta)
                     </p>
                     <p className="text-white text-sm font-medium mt-2">
-                        MarketBridge, a platform operated by NextGen Tech, processes refunds via Paystack.
+                        MarketBridge, a platform operated by NextGen Tech, processes escrow refunds via HarePay.
                     </p>
                 </div>
 
@@ -36,7 +36,7 @@ export default function RefundPage() {
                         <h2 className="text-xl font-bold text-white uppercase tracking-widest mb-4">1. Escrow Protection</h2>
                         <p>
                             All transactions on MarketBridge are protected by our <strong>Escrow-to-Dashboard</strong> System.
-                            Funds are held securely by our payment partner (Paystack) and are only released to the seller after the buyer confirms delivery
+                            Funds are held securely by our payment partner (HarePay) and are only released to the seller after the buyer confirms delivery
                             or the 24-hour inspection period lapses without a dispute.
                         </p>
                     </section>

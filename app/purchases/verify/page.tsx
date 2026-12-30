@@ -11,7 +11,7 @@ function VerifyContent() {
     const router = useRouter();
     const reference = searchParams?.get('reference');
     const [status, setStatus] = useState<'verifying' | 'success' | 'failed'>('verifying');
-    const [message, setMessage] = useState('Verifying payment with Paystack...');
+    const [message, setMessage] = useState('Verifying payment with HarePay...');
 
     useEffect(() => {
         if (!reference) {
@@ -22,7 +22,7 @@ function VerifyContent() {
 
         // We could verify here too, but the webhook handles the DB update.
         // We'll just wait a bit and check our local DB or just trust the redirect
-        // if it's coming from Paystack.
+        // if it's coming from HarePay.
         const timer = setTimeout(() => {
             setStatus('success');
             setMessage('Payment data received and confirmed.');
