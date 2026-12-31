@@ -6,8 +6,10 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { startConversation } from '@/lib/chat';
+
+const supabase = createClient();
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -44,7 +46,21 @@ interface Order {
     buyer_id: string;
     seller_id: string;
     listing_id: string;
-    status: 'pending_verification' | 'pending' | 'paid' | 'confirmed' | 'disputed' | 'completed' | 'cancelled';
+    status:
+        | 'pending_verification'
+        | 'pending'
+        | 'awaiting_payment'
+        | 'payment_held'
+        | 'in_transit'
+        | 'delivered'
+        | 'paid'
+        | 'confirmed'
+        | 'disputed'
+        | 'completed'
+        | 'cancelled'
+        | 'refunded';
+    payment_provider?: string | null;
+    harepay_escrow_state?: string | null;
     amount: number;
     shipping_address: string | null;
     phone_number: string | null;
@@ -93,26 +109,14 @@ export default function OrderDetailPage() {
 
     const fetchOrder = async () => {
         try {
-            const { data, error } = await supabase
-                .from('orders')
-                .select(`
-                    *,
-                    listing:listings(id, title, images, price, description),
-                    seller:users!orders_seller_id_fkey(id, display_name, photo_url)
-                `)
-                .eq('id', orderId)
-                .single();
-
-            if (error) throw error;
-            
-            // Transform listing if returned as array
-            const transformedOrder = {
-                ...data,
-                listing: Array.isArray(data.listing) ? data.listing[0] : data.listing,
-                seller: Array.isArray(data.seller) ? data.seller[0] : data.seller
-            };
-
-            setOrder(transformedOrder);
+            const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+                cache: 'no-store',
+            });
+            const json = await res.json();
+            if (!res.ok || !json?.order) {
+                throw new Error(json?.error || 'Failed to load order details.');
+            }
+            setOrder(json.order);
         } catch (err) {
             console.error('Failed to fetch order:', err);
             toast('Failed to load order details.', 'error');
@@ -149,12 +153,37 @@ export default function OrderDetailPage() {
         if (!order) return;
         setConfirmingOrder(true);
         try {
-            const { error } = await supabase
-                .from('orders')
-                .update({ status: 'completed', updated_at: new Date().toISOString() })
-                .eq('id', order.id);
+            if (order.payment_provider === 'harepay') {
+                const confirmRes = await fetch(
+                    `/api/payments/harepay/escrow/${encodeURIComponent(order.id)}/confirm-delivery`,
+                    { method: 'POST' }
+                );
+                const confirmJson = await confirmRes.json();
+                if (!confirmRes.ok) {
+                    throw new Error(confirmJson?.error || 'Could not confirm delivery.');
+                }
 
-            if (error) throw error;
+                // Trigger full release to seller after buyer delivery confirmation
+                const releaseRes = await fetch(
+                    `/api/payments/harepay/escrow/${encodeURIComponent(order.id)}/release`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ reason: 'Buyer confirmed delivery' }),
+                    }
+                );
+                if (!releaseRes.ok) {
+                    const releaseJson = await releaseRes.json().catch(() => ({}));
+                    console.warn('Release deferred:', releaseJson?.error);
+                }
+            } else {
+                const { error } = await supabase
+                    .from('orders')
+                    .update({ status: 'completed', updated_at: new Date().toISOString() })
+                    .eq('id', order.id);
+
+                if (error) throw error;
+            }
 
             try {
                 const conversationId = await startConversation(user!.id, order.seller_id, order.listing_id);
@@ -219,25 +248,22 @@ export default function OrderDetailPage() {
     const getStepStatus = (step: 'paid' | 'preparing' | 'shipped' | 'delivered') => {
         const { status } = order;
         
-        if (status === 'cancelled') return 'pending';
-        if (status === 'disputed') {
-            // Keep status visually frozen but alert active dispute
-        }
+        if (status === 'cancelled' || status === 'refunded') return 'pending';
 
         switch (step) {
             case 'paid':
-                if (status === 'pending_verification' || status === 'pending') return 'active';
-                return 'completed'; // paid, confirmed, completed, disputed
+                if (status === 'pending_verification' || status === 'pending' || status === 'awaiting_payment') return 'active';
+                return 'completed';
             case 'preparing':
-                if (status === 'pending_verification' || status === 'pending') return 'pending';
-                if (status === 'paid') return 'active';
-                return 'completed'; // confirmed, completed
+                if (status === 'pending_verification' || status === 'pending' || status === 'awaiting_payment') return 'pending';
+                if (status === 'paid' || status === 'payment_held') return 'active';
+                return 'completed';
             case 'shipped':
-                if (status === 'pending_verification' || status === 'pending' || status === 'paid') return 'pending';
-                if (status === 'confirmed') return 'active';
-                return 'completed'; // completed
+                if (status === 'pending_verification' || status === 'pending' || status === 'awaiting_payment' || status === 'paid' || status === 'payment_held') return 'pending';
+                if (status === 'confirmed' || status === 'in_transit') return 'active';
+                return 'completed';
             case 'delivered':
-                if (status === 'completed') return 'completed';
+                if (status === 'completed' || status === 'delivered') return 'completed';
                 return 'pending';
         }
     };
@@ -247,14 +273,20 @@ export default function OrderDetailPage() {
             case 'pending_verification':
                 return 'Awaiting Verification';
             case 'pending':
+            case 'awaiting_payment':
                 return 'Awaiting Payment';
             case 'paid':
-                return 'Funds in Escrow';
+            case 'payment_held':
+                return 'Funds in Escrow (PAID_HELD)';
             case 'confirmed':
+            case 'in_transit':
                 return 'Shipped / In Transit';
+            case 'delivered':
+                return 'Delivered (Awaiting Release)';
             case 'completed':
                 return 'Delivered / Completed';
             case 'cancelled':
+            case 'refunded':
                 return 'Cancelled / Refunded';
             case 'disputed':
                 return 'Disputed / Held';
@@ -397,21 +429,37 @@ export default function OrderDetailPage() {
                                 </p>
                             )}
 
-                            {(order.status === 'paid') && (
+                            {(order.status === 'pending' || order.status === 'awaiting_payment') && (
                                 <p className="text-xs text-zinc-600 leading-relaxed font-medium italic">
-                                    Payment of <span className="font-bold text-zinc-900">₦{order.amount.toLocaleString()}</span> has been safely secured in escrow. The seller has been notified to dispatch the item. Funds will only be released when you confirm receipt.
+                                    Waiting for HarePay payment confirmation. Once your payment settles, your funds will be recorded as <span className="font-bold text-zinc-900">PAID_HELD</span> in escrow until you confirm delivery.
                                 </p>
                             )}
 
-                            {order.status === 'confirmed' && (
+                            {(order.status === 'paid' || order.status === 'payment_held') && (
                                 <div className="space-y-4">
-                                    <p className="text-xs text-zinc-900 font-bold italic leading-relaxed">
-                                        The seller has shipped the item! Please verify the contents before releasing the funds from escrow.
+                                    <p className="text-xs text-zinc-600 leading-relaxed font-medium italic">
+                                        Payment of <span className="font-bold text-zinc-900">₦{order.amount.toLocaleString()}</span> is safely locked in HarePay escrow (<span className="font-bold text-zinc-900">PAID_HELD</span>). Funds will only be released when you confirm receipt.
                                     </p>
                                     <div className="pt-2">
                                         <Button
                                             onClick={() => setShowConfirmDialog(true)}
-                                            className="w-full h-14 bg-[#FF6200] text-black hover:bg-[#FF7A29] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none shadow-md"
+                                            className="w-full h-14 bg-[#FF6200] text-white hover:bg-[#E55800] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none shadow-md"
+                                        >
+                                            <CheckCircle2 className="mr-2 h-4 w-4" /> Confirm Receipt & Release Funds
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {(order.status === 'confirmed' || order.status === 'in_transit' || order.status === 'delivered') && (
+                                <div className="space-y-4">
+                                    <p className="text-xs text-zinc-900 font-bold italic leading-relaxed">
+                                        The seller has dispatched your order! Please inspect your item before releasing the funds from HarePay escrow.
+                                    </p>
+                                    <div className="pt-2">
+                                        <Button
+                                            onClick={() => setShowConfirmDialog(true)}
+                                            className="w-full h-14 bg-[#FF6200] text-white hover:bg-[#E55800] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none shadow-md"
                                         >
                                             <CheckCircle2 className="mr-2 h-4 w-4" /> Confirm Receipt & Release Funds
                                         </Button>

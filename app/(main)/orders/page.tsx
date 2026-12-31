@@ -6,8 +6,10 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { startConversation } from '@/lib/chat';
+
+const supabase = createClient();
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -31,7 +33,18 @@ interface Order {
     buyer_id: string;
     seller_id: string;
     listing_id: string;
-    status: 'pending' | 'paid' | 'confirmed' | 'disputed' | 'completed' | 'cancelled';
+    status:
+        | 'pending'
+        | 'awaiting_payment'
+        | 'payment_held'
+        | 'in_transit'
+        | 'delivered'
+        | 'paid'
+        | 'confirmed'
+        | 'disputed'
+        | 'completed'
+        | 'cancelled'
+        | 'refunded';
     amount: number;
     shipping_address: string | null;
     phone_number: string | null;
@@ -81,19 +94,10 @@ export default function OrdersPage() {
         if (!user) return;
 
         try {
-            const { data, error } = await supabase
-                .from('orders')
-                .select(`
-                    *,
-                    listing:listings(id, title, images, price),
-                    seller:users!orders_seller_id_fkey(id, display_name, photo_url)
-                `)
-                .eq('buyer_id', user.id)
-                .order('created_at', { ascending: false });
-
-            if (error) throw error;
-
-            setOrders(data || []);
+            const res = await fetch('/api/orders', { cache: 'no-store' });
+            const json = await res.json();
+            if (!res.ok) throw new Error(json?.error || 'Failed to load orders');
+            setOrders(json.orders || []);
         } catch (err) {
             console.error('Failed to fetch orders:', err);
         } finally {
@@ -178,9 +182,9 @@ export default function OrdersPage() {
     const filteredOrders = useMemo(() => {
         return orders.filter(order => {
             if (statusFilter === 'all') return true;
-            if (statusFilter === 'active') return ['pending', 'paid', 'confirmed'].includes(order.status);
+            if (statusFilter === 'active') return ['pending', 'awaiting_payment', 'payment_held', 'in_transit', 'delivered', 'paid', 'confirmed'].includes(order.status);
             if (statusFilter === 'completed') return order.status === 'completed';
-            if (statusFilter === 'cancelled') return ['cancelled', 'disputed'].includes(order.status);
+            if (statusFilter === 'cancelled') return ['cancelled', 'refunded', 'disputed'].includes(order.status);
             return true;
         });
     }, [orders, statusFilter]);
@@ -194,12 +198,15 @@ export default function OrdersPage() {
                     </Badge>
                 );
             case 'paid':
+            case 'payment_held':
                 return (
                     <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/20 text-xs flex items-center gap-1">
                         <ShieldCheck className="h-3 w-3" /> Funds in Escrow
                     </Badge>
                 );
             case 'confirmed':
+            case 'in_transit':
+            case 'delivered':
                 return (
                     <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-xs flex items-center gap-1">
                         <Truck className="h-3 w-3" /> In Transit / Ready
