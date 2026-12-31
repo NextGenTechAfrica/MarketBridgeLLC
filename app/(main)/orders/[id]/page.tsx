@@ -154,32 +154,19 @@ export default function OrderDetailPage() {
         setConfirmingOrder(true);
         try {
             if (order.payment_provider === 'harepay') {
+                // Buyer only confirms receipt — HarePay escrow handles payout release separately
                 const confirmRes = await fetch(
                     `/api/payments/harepay/escrow/${encodeURIComponent(order.id)}/confirm-delivery`,
                     { method: 'POST' }
                 );
                 const confirmJson = await confirmRes.json();
                 if (!confirmRes.ok) {
-                    throw new Error(confirmJson?.error || 'Could not confirm delivery.');
-                }
-
-                // Trigger full release to seller after buyer delivery confirmation
-                const releaseRes = await fetch(
-                    `/api/payments/harepay/escrow/${encodeURIComponent(order.id)}/release`,
-                    {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ reason: 'Buyer confirmed delivery' }),
-                    }
-                );
-                if (!releaseRes.ok) {
-                    const releaseJson = await releaseRes.json().catch(() => ({}));
-                    console.warn('Release deferred:', releaseJson?.error);
+                    throw new Error(confirmJson?.error || 'Could not confirm receipt.');
                 }
             } else {
                 const { error } = await supabase
                     .from('orders')
-                    .update({ status: 'completed', updated_at: new Date().toISOString() })
+                    .update({ status: 'delivered', updated_at: new Date().toISOString() })
                     .eq('id', order.id);
 
                 if (error) throw error;
@@ -190,13 +177,13 @@ export default function OrderDetailPage() {
                 await supabase.from('messages').insert({
                     conversation_id: conversationId,
                     sender_id: user!.id,
-                    content: `✅ Order #${order.id.slice(-8).toUpperCase()} confirmed! Payment of ₦${order.amount.toLocaleString()} has been released to your wallet.`,
+                    content: `✅ I have received Order #${order.id.slice(-8).toUpperCase()} and confirmed it is in good condition. Escrow will handle the payout release.`,
                 });
             } catch (chatErr) {
                 console.error('Failed to send chat notification:', chatErr);
             }
 
-            toast('Delivery confirmed and funds released!', 'success');
+            toast('Product receipt confirmed! Escrow will handle the payout release.', 'success');
             setShowConfirmDialog(false);
             fetchOrder();
         } catch (err) {
@@ -438,32 +425,41 @@ export default function OrderDetailPage() {
                             {(order.status === 'paid' || order.status === 'payment_held') && (
                                 <div className="space-y-4">
                                     <p className="text-xs text-zinc-600 leading-relaxed font-medium italic">
-                                        Payment of <span className="font-bold text-zinc-900">₦{order.amount.toLocaleString()}</span> is safely locked in HarePay escrow (<span className="font-bold text-zinc-900">PAID_HELD</span>). Funds will only be released when you confirm receipt.
+                                        Payment of <span className="font-bold text-zinc-900">₦{order.amount.toLocaleString()}</span> is safely locked in HarePay escrow (<span className="font-bold text-zinc-900">PAID_HELD</span>). Once you receive and inspect your item, tap below to confirm.
                                     </p>
                                     <div className="pt-2">
                                         <Button
                                             onClick={() => setShowConfirmDialog(true)}
                                             className="w-full h-14 bg-[#FF6200] text-white hover:bg-[#E55800] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none shadow-md"
                                         >
-                                            <CheckCircle2 className="mr-2 h-4 w-4" /> Confirm Receipt & Release Funds
+                                            <CheckCircle2 className="mr-2 h-4 w-4" /> Product Received
                                         </Button>
                                     </div>
                                 </div>
                             )}
 
-                            {(order.status === 'confirmed' || order.status === 'in_transit' || order.status === 'delivered') && (
+                            {(order.status === 'confirmed' || order.status === 'in_transit') && (
                                 <div className="space-y-4">
                                     <p className="text-xs text-zinc-900 font-bold italic leading-relaxed">
-                                        The seller has dispatched your order! Please inspect your item before releasing the funds from HarePay escrow.
+                                        The seller has dispatched your order! Once you receive and are happy with your item, confirm below so escrow can proceed.
                                     </p>
                                     <div className="pt-2">
                                         <Button
                                             onClick={() => setShowConfirmDialog(true)}
                                             className="w-full h-14 bg-[#FF6200] text-white hover:bg-[#E55800] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none shadow-md"
                                         >
-                                            <CheckCircle2 className="mr-2 h-4 w-4" /> Confirm Receipt & Release Funds
+                                            <CheckCircle2 className="mr-2 h-4 w-4" /> Product Received
                                         </Button>
                                     </div>
+                                </div>
+                            )}
+
+                            {order.status === 'delivered' && (
+                                <div className="flex items-start gap-3 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+                                    <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                                    <p className="text-xs text-emerald-900 leading-relaxed font-medium">
+                                        <span className="font-bold">Product receipt confirmed!</span> HarePay escrow will now handle releasing the funds of <span className="font-bold">₦{order.amount.toLocaleString()}</span> to the seller.
+                                    </p>
                                 </div>
                             )}
 
@@ -620,18 +616,16 @@ export default function OrderDetailPage() {
             <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
                 <AlertDialogContent className="bg-white border border-zinc-200 rounded-[2.5rem] p-10 max-w-lg">
                     <AlertDialogHeader>
-                        <AlertDialogTitle className="text-2xl font-black uppercase italic tracking-tighter">Authorize Escrow Release?</AlertDialogTitle>
+                        <AlertDialogTitle className="text-2xl font-black uppercase italic tracking-tighter">Confirm Product Received?</AlertDialogTitle>
                         <AlertDialogDescription className="text-zinc-500 font-medium italic py-4">
-                            You are about to authorize the permanent release of <span className="text-zinc-900 font-bold">₦{order.amount.toLocaleString()}</span> to the seller. 
-                            Confirm only if the asset has been received in the expected condition.
-                            <br /><br />
-                            <span className="text-[#FF6200] uppercase text-[10px] font-black tracking-widest font-heading">System Warning: This action is non-reversible.</span>
+                            Confirm that you have received your item in good condition and are happy with it.
+                            Once confirmed, <span className="text-zinc-900 font-bold">HarePay escrow</span> will handle releasing the payment of <span className="text-zinc-900 font-bold">₦{order.amount.toLocaleString()}</span> to the seller.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter className="gap-4">
-                        <AlertDialogCancel className="h-14 px-8 border-zinc-200 text-zinc-500 hover:text-zinc-900 rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading">Abort</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleConfirmDelivery} disabled={confirmingOrder} className="h-14 px-10 bg-[#FF6200] text-black hover:bg-[#FF7A29] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none">
-                            {confirmingOrder ? 'Releasing...' : 'Release Funds'}
+                        <AlertDialogCancel className="h-14 px-8 border-zinc-200 text-zinc-500 hover:text-zinc-900 rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading">Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleConfirmDelivery} disabled={confirmingOrder} className="h-14 px-10 bg-[#FF6200] text-white hover:bg-[#E55800] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none">
+                            {confirmingOrder ? 'Confirming...' : 'Product Received'}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

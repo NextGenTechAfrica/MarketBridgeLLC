@@ -139,12 +139,24 @@ export default function OrdersPage() {
 
         setConfirmingOrder(selectedOrder.id);
         try {
-            const { error } = await supabase
-                .from('orders')
-                .update({ status: 'completed' })
-                .eq('id', selectedOrder.id);
+            const isHarePay = (selectedOrder as any).payment_provider === 'harepay';
+            if (isHarePay) {
+                const res = await fetch(
+                    `/api/payments/harepay/escrow/${encodeURIComponent(selectedOrder.id)}/confirm-delivery`,
+                    { method: 'POST' }
+                );
+                const json = await res.json();
+                if (!res.ok) {
+                    throw new Error(json?.error || 'Could not confirm receipt.');
+                }
+            } else {
+                const { error } = await supabase
+                    .from('orders')
+                    .update({ status: 'delivered', updated_at: new Date().toISOString() })
+                    .eq('id', selectedOrder.id);
 
-            if (error) throw error;
+                if (error) throw error;
+            }
 
             try {
                 const conversationId = await startConversation(user!.id, selectedOrder.seller_id, selectedOrder.listing_id);
@@ -152,7 +164,7 @@ export default function OrdersPage() {
                 await supabase.from('messages').insert({
                     conversation_id: conversationId,
                     sender_id: user!.id,
-                    content: `✅ Order #${selectedOrder.id.slice(-8).toUpperCase()} confirmed! Payment of ₦${selectedOrder.amount.toLocaleString()} has been released.`,
+                    content: `✅ I have received Order #${selectedOrder.id.slice(-8).toUpperCase()} and confirmed it is in good condition. Escrow will handle the payout release.`,
                 });
             } catch (chatErr) {
                 console.error('Failed to notify seller:', chatErr);
@@ -160,11 +172,11 @@ export default function OrdersPage() {
 
             setShowConfirmDialog(false);
             setSelectedOrder(null);
-            toast('Order completed! Escrow funds released to seller.', 'success');
+            toast('Product receipt confirmed! Escrow will handle the payout release.', 'success');
             fetchOrders();
         } catch (err) {
             console.error('Failed to confirm delivery:', err);
-            toast('Failed to confirm delivery. Please try again.', 'error');
+            toast('Failed to confirm receipt. Please try again.', 'error');
         } finally {
             setConfirmingOrder(null);
         }
@@ -368,7 +380,7 @@ export default function OrdersPage() {
 
                                     {/* Actions */}
                                     <div className="md:col-span-5 flex flex-wrap items-center justify-end gap-2">
-                                        {order.status === 'confirmed' || order.status === 'paid' ? (
+                                        {['confirmed', 'in_transit', 'paid', 'payment_held'].includes(order.status) ? (
                                             <Button
                                                 onClick={() => handleConfirmDelivery(order)}
                                                 disabled={confirmingOrder === order.id}
@@ -380,7 +392,7 @@ export default function OrdersPage() {
                                                 ) : (
                                                     <CheckCircle className="h-3.5 w-3.5 mr-1.5" />
                                                 )}
-                                                Confirm Receipt
+                                                Product Received
                                             </Button>
                                         ) : null}
 
@@ -427,9 +439,9 @@ export default function OrdersPage() {
             <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
                 <AlertDialogContent className="rounded-2xl max-w-md bg-card border-border text-foreground">
                     <AlertDialogHeader>
-                        <AlertDialogTitle className="text-base font-bold">Confirm Item Delivery & Release Escrow</AlertDialogTitle>
+                        <AlertDialogTitle className="text-base font-bold">Confirm Product Received</AlertDialogTitle>
                         <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
-                            By confirming delivery, you acknowledge that you have received the item in satisfactory condition. The escrow funds (₦{selectedOrder?.amount.toLocaleString()}) will be immediately released to the seller.
+                            Confirm that you have received your item in good condition and are happy with it. Once confirmed, HarePay escrow will handle releasing ₦{selectedOrder?.amount.toLocaleString()} to the seller.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -438,7 +450,7 @@ export default function OrdersPage() {
                             onClick={confirmDelivery}
                             className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold"
                         >
-                            Confirm & Release Payment
+                            Product Received
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
