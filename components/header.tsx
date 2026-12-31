@@ -65,45 +65,7 @@ export const Header = () => {
 
     return (
         <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md border-b border-zinc-200 dark:border-white/10 shadow-sm transition-colors">
-            {/* ─── 1. Compact Top Utility Bar (Tokosm / Tokopedia Inspiration) ─── */}
-            <div className="hidden lg:block border-b border-zinc-100 dark:border-white/5 bg-zinc-50/80 dark:bg-[#080D1A]/80 py-1.5 px-4 sm:px-6 text-xs text-zinc-500 dark:text-zinc-400">
-                <div className="max-w-7xl mx-auto flex items-center justify-between">
-                    <div className="flex items-center gap-6">
-                        <span className="flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-300">
-                            <ShieldCheck className="h-3.5 w-3.5 text-[#FF6200]" />
-                            Zero-Fraud Escrow Protection
-                        </span>
-                        <span className="text-zinc-300 dark:text-zinc-700">|</span>
-                        <span className="flex items-center gap-1.5">
-                            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                            Live across Baze, Nile, Veritas & UniAbuja
-                        </span>
-                    </div>
-
-                    <div className="flex items-center gap-6">
-                        <button
-                            type="button"
-                            onClick={() => setShowDialog(true)}
-                            className="flex items-center gap-1.5 hover:text-[#FF6200] dark:hover:text-[#FF6200] transition-colors font-medium cursor-pointer"
-                        >
-                            <MapPin className="h-3.5 w-3.5 text-[#FF6200]" />
-                            Campus: <span className="font-bold text-zinc-800 dark:text-zinc-200">{currentNode}</span>
-                            <ChevronDown className="h-3 w-3" />
-                        </button>
-                        <Link href="/seller-onboarding" className="hover:text-[#FF6200] transition-colors font-semibold">
-                            Sell on MarketBridge
-                        </Link>
-                        <Link href="/faq" className="hover:text-[#FF6200] transition-colors">
-                            How It Works
-                        </Link>
-                        <Link href="/contact" className="hover:text-[#FF6200] transition-colors">
-                            Help & Support
-                        </Link>
-                    </div>
-                </div>
-            </div>
-
-            {/* ─── 2. Main Navigation Bar ─── */}
+            {/* ─── Main Navigation Bar ─── */}
             <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center gap-4 lg:gap-6">
                 {/* Brand Logo */}
                 <div className="flex items-center shrink-0">

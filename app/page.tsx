@@ -116,8 +116,8 @@ export default function HomePage() {
                                 <span className="text-[#FF6200]">built for students.</span>
                             </h1>
                             <p className="text-base sm:text-lg text-muted-foreground font-normal max-w-2xl mx-auto leading-relaxed">
-                                Buy and sell securely with verified student classmates at Baze, Nile, Veritas and UniAbuja.
-                                Hostels delivery in minutes with Zero-Fraud Escrow Protection.
+                                Buy and sell securely with verified student classmates at Cosmopolitan University.
+                                Hostel delivery in minutes with Zero-Fraud Escrow Protection.
                             </p>
                         </div>
 
