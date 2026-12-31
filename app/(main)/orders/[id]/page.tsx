@@ -91,6 +91,8 @@ export default function OrderDetailPage() {
     const [loading, setLoading] = useState(true);
     const [confirmingOrder, setConfirmingOrder] = useState(false);
     const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+    const [cancellingOrder, setCancellingOrder] = useState(false);
+    const [showCancelDialog, setShowCancelDialog] = useState(false);
     const [chatLoading, setChatLoading] = useState(false);
 
     const orderId = params?.id as string;
@@ -191,6 +193,30 @@ export default function OrderDetailPage() {
             toast('Failed to confirm delivery.', 'error');
         } finally {
             setConfirmingOrder(false);
+        }
+    };
+
+    const handleCancelOrder = async () => {
+        if (!order) return;
+        setCancellingOrder(true);
+        try {
+            const res = await fetch(`/api/orders/${encodeURIComponent(order.id)}/cancel`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: 'Cancelled by buyer' }),
+            });
+            const json = await res.json();
+            if (!res.ok) {
+                throw new Error(json?.error || 'Failed to cancel order.');
+            }
+            toast('Order cancelled.', 'success');
+            setShowCancelDialog(false);
+            fetchOrder();
+        } catch (err: any) {
+            console.error('Failed to cancel order:', err);
+            toast(err?.message || 'Failed to cancel order.', 'error');
+        } finally {
+            setCancellingOrder(false);
         }
     };
 
@@ -537,8 +563,21 @@ export default function OrderDetailPage() {
                                 Message Seller
                             </Button>
 
-                            {/* Open Dispute Button (available when status is 'paid', 'confirmed' or 'completed' within 48h) */}
-                            {((['paid', 'confirmed'].includes(order.status)) || (order.status === 'completed' && isWithin48HoursOfDelivery())) && (
+                            {/* Cancel Order Button (for unpaid orders before escrow settles) */}
+                            {['pending', 'pending_verification', 'awaiting_payment'].includes(order.status) && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setShowCancelDialog(true)}
+                                    disabled={cancellingOrder}
+                                    className="flex-1 h-14 border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading transition-colors"
+                                >
+                                    <AlertCircle className="mr-2 h-4 w-4" /> Cancel Order
+                                </Button>
+                            )}
+
+                            {/* Open Dispute Button (available when funds are held/in transit or completed within 48h) */}
+                            {((['paid', 'payment_held', 'confirmed', 'in_transit', 'delivered'].includes(order.status)) || (order.status === 'completed' && isWithin48HoursOfDelivery())) && (
                                 <Button
                                     asChild
                                     variant="ghost"
@@ -626,6 +665,25 @@ export default function OrderDetailPage() {
                         <AlertDialogCancel className="h-14 px-8 border-zinc-200 text-zinc-500 hover:text-zinc-900 rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading">Cancel</AlertDialogCancel>
                         <AlertDialogAction onClick={handleConfirmDelivery} disabled={confirmingOrder} className="h-14 px-10 bg-[#FF6200] text-white hover:bg-[#E55800] rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none">
                             {confirmingOrder ? 'Confirming...' : 'Product Received'}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Cancel Order Modal */}
+            <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
+                <AlertDialogContent className="bg-white border border-zinc-200 rounded-[2.5rem] p-10 max-w-lg">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="text-2xl font-black uppercase italic tracking-tighter">Cancel This Order?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-zinc-500 font-medium italic py-4">
+                            Are you sure you want to cancel order <span className="text-zinc-900 font-bold">#{order.id.slice(-8).toUpperCase()}</span>?
+                            No payment will be charged or held for this order.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter className="gap-4">
+                        <AlertDialogCancel className="h-14 px-8 border-zinc-200 text-zinc-500 hover:text-zinc-900 rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading">Keep Order</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleCancelOrder} disabled={cancellingOrder} className="h-14 px-10 bg-red-600 text-white hover:bg-red-700 rounded-2xl font-black uppercase tracking-widest text-[10px] font-heading border-none">
+                            {cancellingOrder ? 'Cancelling...' : 'Yes, Cancel Order'}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

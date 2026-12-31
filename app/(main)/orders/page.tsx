@@ -71,7 +71,9 @@ export default function OrdersPage() {
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const [confirmingOrder, setConfirmingOrder] = useState<string | null>(null);
+    const [cancellingOrder, setCancellingOrder] = useState<string | null>(null);
     const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+    const [showCancelDialog, setShowCancelDialog] = useState(false);
     const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
 
@@ -179,6 +181,36 @@ export default function OrdersPage() {
             toast('Failed to confirm receipt. Please try again.', 'error');
         } finally {
             setConfirmingOrder(null);
+        }
+    };
+
+    const handleCancelOrderClick = (order: Order) => {
+        setSelectedOrder(order);
+        setShowCancelDialog(true);
+    };
+
+    const cancelOrder = async () => {
+        if (!selectedOrder) return;
+        setCancellingOrder(selectedOrder.id);
+        try {
+            const res = await fetch(`/api/orders/${encodeURIComponent(selectedOrder.id)}/cancel`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: 'Cancelled by buyer' }),
+            });
+            const json = await res.json();
+            if (!res.ok) {
+                throw new Error(json?.error || 'Failed to cancel order.');
+            }
+            setShowCancelDialog(false);
+            setSelectedOrder(null);
+            toast('Order cancelled.', 'success');
+            fetchOrders();
+        } catch (err: any) {
+            console.error('Failed to cancel order:', err);
+            toast(err?.message || 'Failed to cancel order.', 'error');
+        } finally {
+            setCancellingOrder(null);
         }
     };
 
@@ -406,7 +438,20 @@ export default function OrdersPage() {
                                             Message
                                         </Button>
 
-                                        {['paid', 'confirmed', 'completed'].includes(order.status) && (
+                                        {['pending', 'pending_verification', 'awaiting_payment'].includes(order.status) && (
+                                            <Button
+                                                onClick={() => handleCancelOrderClick(order)}
+                                                disabled={cancellingOrder === order.id}
+                                                variant="ghost"
+                                                size="sm"
+                                                className="rounded-xl text-xs text-red-600 hover:text-red-700 hover:bg-red-500/10"
+                                            >
+                                                <XCircle className="h-3.5 w-3.5 mr-1.5" />
+                                                Cancel
+                                            </Button>
+                                        )}
+
+                                        {['paid', 'payment_held', 'confirmed', 'in_transit', 'delivered', 'completed'].includes(order.status) && (
                                             <Link href={`/orders/${order.id}/dispute`}>
                                                 <Button
                                                     variant="ghost"
@@ -451,6 +496,28 @@ export default function OrdersPage() {
                             className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold"
                         >
                             Product Received
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Cancel Order Dialog */}
+            <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
+                <AlertDialogContent className="rounded-2xl max-w-md bg-card border-border text-foreground">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="text-base font-bold">Cancel This Order?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+                            Are you sure you want to cancel order #{selectedOrder?.id.slice(-8).toUpperCase()}? No payment will be charged or held.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="rounded-xl text-xs">Keep Order</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={cancelOrder}
+                            disabled={cancellingOrder === selectedOrder?.id}
+                            className="bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-semibold"
+                        >
+                            {cancellingOrder === selectedOrder?.id ? 'Cancelling...' : 'Yes, Cancel Order'}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
