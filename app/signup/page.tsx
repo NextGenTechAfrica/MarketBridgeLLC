@@ -559,8 +559,8 @@ function SignupContent() {
 
                 <Button
                     type="submit"
-                    disabled={isLoading}
-                    className="w-full h-11 bg-[#FF6200] hover:bg-[#FF7A29] text-white font-semibold text-sm rounded-xl shadow-[0_4px_20px_rgba(255,98,0,0.25)] flex items-center justify-center gap-2 transition-all"
+                    disabled={isLoading || !formData.terms}
+                    className="w-full h-11 bg-[#FF6200] hover:bg-[#FF7A29] text-white font-semibold text-sm rounded-xl shadow-[0_4px_20px_rgba(255,98,0,0.25)] flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none disabled:hover:bg-[#FF6200]"
                 >
                     {isLoading ? <Loader2 className="animate-spin h-4 w-4" /> : <>Create Account <ArrowRight className="h-4 w-4" /></>}
                 </Button>
