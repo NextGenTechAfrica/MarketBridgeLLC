@@ -923,7 +923,7 @@ export default function ListingDetailContent() {
                                         className="w-full h-12 bg-[#FF6200] hover:bg-[#E55800] text-white font-extrabold text-sm rounded-xl transition-all shadow-md shadow-[#FF6200]/25 active:scale-95 flex items-center justify-center gap-2"
                                     >
                                         <Zap className="h-4 w-4" />
-                                        <span>Buy Now (Escrow)</span>
+                                        <span>Pay with HarePay</span>
                                     </Button>
 
                                     {/* Secondary Action: Make an Offer */}
