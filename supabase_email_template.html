@@ -11,7 +11,7 @@
       </p>
 
       <div style="margin:28px 0;">
-        <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;background-color:#FF6200;color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;">
+        <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email" style="display:inline-block;padding:14px 28px;background-color:#FF6200;color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;">
           Confirm Email Address
         </a>
       </div>
@@ -20,7 +20,7 @@
         If the button doesn&apos;t work, copy and paste this link into your browser:
       </p>
       <p style="margin:0;font-size:12px;line-height:1.5;color:#FF6200;word-break:break-all;">
-        {{ .ConfirmationURL }}
+        {{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email
       </p>
 
       <p style="margin:28px 0 0 0;font-size:12px;line-height:1.5;color:#71717A;">

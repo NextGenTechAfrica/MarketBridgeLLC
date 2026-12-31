@@ -47,7 +47,8 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const host = request.headers.get('host') || '';
     const code = searchParams.get('code')
-    const typePostAuth = searchParams.get('type') // 'portal' or null
+    const tokenHash = searchParams.get('token_hash')
+    const typePostAuth = searchParams.get('type') // 'portal' or email OTP type ('email', 'signup', etc.)
     const roleIntent = searchParams.get('role')
     const nextPath = searchParams.get('next') || '/'
     const authError = searchParams.get('error')
@@ -61,18 +62,34 @@ export async function GET(request: Request) {
         return NextResponse.redirect(new URL(`/login?error=${authError}&message=${encodeURIComponent(error_description || '')}`, request.url));
     }
 
-    if (!code) {
+    if (!code && !tokenHash) {
         return NextResponse.redirect(new URL('/login?error=missing_code', request.url));
     }
 
     try {
-        console.log(`Auth Callback Initiated. Code present: ${!!code}, Role Intent: ${roleIntent}, Next: ${nextPath}`);
+        console.log(`Auth Callback Initiated. Code present: ${!!code}, TokenHash present: ${!!tokenHash}, Role Intent: ${roleIntent}, Next: ${nextPath}`);
             const supabase = await createClient();
-            console.log('Exchanging code for session...');
-            const { data, error } = await supabase.auth.exchangeCodeForSession(code)
+            let data: { user: any } | null = null;
+            let error: any = null;
+
+            if (tokenHash) {
+                // Cross-device email verification (does not require PKCE verifier cookie)
+                const otpType = (typePostAuth === 'signup' || typePostAuth === 'recovery' || typePostAuth === 'invite' || typePostAuth === 'email_change' || typePostAuth === 'magiclink')
+                    ? typePostAuth
+                    : 'email';
+                console.log(`Verifying email OTP token_hash with type=${otpType}...`);
+                const res = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: otpType });
+                data = res.data;
+                error = res.error;
+            } else if (code) {
+                console.log('Exchanging code for session...');
+                const res = await supabase.auth.exchangeCodeForSession(code);
+                data = res.data;
+                error = res.error;
+            }
 
             if (error) {
-                console.error('exchangeCodeForSession error:', error);
+                console.error('Auth callback verification error:', error);
                 throw new Error(`Auth Error: ${error.message}`);
             }
 
