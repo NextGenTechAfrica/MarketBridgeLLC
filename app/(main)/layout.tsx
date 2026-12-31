@@ -19,7 +19,7 @@ export default function MainLayout({
     const { user, sessionUser, loading } = useAuth();
     
     const isDashboard = pathname?.startsWith('/seller') || pathname?.startsWith('/settings') || pathname?.startsWith('/buyer');
-    const isHome = pathname === '/';
+    const isListingDetail = pathname?.startsWith('/listings/');
 
     useEffect(() => {
         if (!loading && user) {
@@ -39,7 +39,7 @@ export default function MainLayout({
     return (
         <div className="flex flex-col min-h-screen">
             {!isDashboard && <Header />}
-            <main className={`flex-1 ${!isDashboard ? 'pb-20 md:pb-0' : ''}`}>{children}</main>
+            <main className={`flex-1 ${!isDashboard && !isListingDetail ? 'pb-20 md:pb-0' : ''}`}>{children}</main>
             {!isDashboard && <Footer />}
             {!isDashboard && <MobileBottomNav />}
         </div>

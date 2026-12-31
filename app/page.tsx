@@ -367,7 +367,7 @@ export default function HomePage() {
                 </section>
 
                 {/* ─── 3. TRENDING ON CAMPUS LISTINGS (Live Data from Supabase) ─── */}
-                <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-10">
+                <section className="w-full max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 py-10">
                     <div className="flex items-center justify-between mb-6">
                         <div>
                             <div className="flex items-center gap-2">
@@ -391,7 +391,7 @@ export default function HomePage() {
                     </div>
 
                     {loadingTrending ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
                             {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                                 <div key={i} className="bg-card border border-border rounded-2xl p-4 space-y-3">
                                     <Skeleton className="h-44 w-full rounded-xl" />
@@ -401,7 +401,7 @@ export default function HomePage() {
                             ))}
                         </div>
                     ) : trendingListings.length > 0 ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
                             {trendingListings.map((listing) => (
                                 <ListingCard key={listing.id} listing={listing} variant="grid" />
                             ))}

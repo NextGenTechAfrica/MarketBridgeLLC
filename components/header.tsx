@@ -63,10 +63,13 @@ export const Header = () => {
         return pathname?.startsWith(path);
     };
 
+    // Avoid duplicating the search bar on pages that already feature a primary search bar
+    const hasPageSearchBar = pathname === '/' || pathname?.startsWith('/marketplace');
+
     return (
         <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md border-b border-zinc-200 dark:border-white/10 shadow-sm transition-colors">
             {/* ─── Main Navigation Bar ─── */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center gap-4 lg:gap-6">
+            <div className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center gap-4 lg:gap-6">
                 {/* Brand Logo */}
                 <div className="flex items-center shrink-0">
                     <Logo size="sm" />
@@ -301,30 +304,37 @@ export const Header = () => {
                 </div>
             </div>
 
-            {/* ─── Mobile Dedicated Search Row ─── */}
-            <div className="md:hidden px-4 pb-3">
-                <form onSubmit={handleSearch} className="relative flex items-center" role="search">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" aria-hidden="true" />
-                    <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search textbooks, gadgets, food..."
-                        aria-label="Search products, sellers, or campus categories"
-                        className="w-full h-10 pl-10 pr-20 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-base text-foreground placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]"
-                    />
-                    <button
-                        type="submit"
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-[#FF6200] hover:bg-[#E55800] text-white text-xs font-bold rounded-lg active:scale-95"
-                    >
-                        Search
-                    </button>
-                </form>
-            </div>
+            {/* ─── Mobile Dedicated Search Row (only when page has no main search bar) ─── */}
+            {!hasPageSearchBar && (
+                <div className="md:hidden px-4 pb-3">
+                    <form onSubmit={handleSearch} className="relative flex items-center" role="search">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" aria-hidden="true" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search textbooks, gadgets, food..."
+                            aria-label="Search products, sellers, or campus categories"
+                            className="w-full h-10 pl-10 pr-20 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-base text-foreground placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]"
+                        />
+                        <button
+                            type="submit"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-[#FF6200] hover:bg-[#E55800] text-white text-xs font-bold rounded-lg active:scale-95"
+                        >
+                            Search
+                        </button>
+                    </form>
+                </div>
+            )}
 
             {/* ─── 3. Mobile Slide-down Drawer ─── */}
             {mobileMenuOpen && (
-                <div className="fixed top-[116px] left-0 right-0 z-[99] bg-white dark:bg-[#0A0A0A] border-b border-zinc-200 dark:border-white/10 px-5 py-6 flex flex-col gap-4 md:hidden shadow-2xl max-h-[calc(100vh-7.25rem)] overflow-y-auto safe-area-bottom">
+                <div className={cn(
+                    "fixed left-0 right-0 z-[99] bg-white dark:bg-[#0A0A0A] border-b border-zinc-200 dark:border-white/10 px-5 py-6 flex flex-col gap-4 md:hidden shadow-2xl overflow-y-auto safe-area-bottom",
+                    hasPageSearchBar
+                        ? "top-16 max-h-[calc(100vh-4rem)]"
+                        : "top-[116px] max-h-[calc(100vh-7.25rem)]"
+                )}>
                     {/* Launch Campus Badge */}
                     <Link
                         href="/marketplace"

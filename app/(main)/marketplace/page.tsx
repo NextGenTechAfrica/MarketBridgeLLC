@@ -309,7 +309,7 @@ function ListingsContent() {
         <div className="min-h-screen bg-background text-foreground flex flex-col pb-20">
             {/* ─── Top Category Ribbon & Search Header ─── */}
             <div className="bg-card border-b border-border py-6 px-4 sm:px-6">
-                <div className="max-w-7xl mx-auto space-y-4">
+                <div className="max-w-7xl 2xl:max-w-[1600px] mx-auto space-y-4">
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div>
                             <div className="flex items-center gap-2 mb-1">
@@ -430,7 +430,7 @@ function ListingsContent() {
             </div>
 
             {/* ─── Main Content Grid: Filters Sidebar + Listings ─── */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 w-full flex-1">
+            <div className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 py-8 w-full flex-1">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
                     {/* ──── Desktop Filters Sidebar (Left ~25%) ──── */}
@@ -669,7 +669,7 @@ function ListingsContent() {
                                 "transition-opacity duration-200",
                                 isRefreshing && "opacity-70",
                                 viewMode === 'grid'
-                                    ? "grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6"
+                                    ? "grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-6"
                                     : "flex flex-col gap-4"
                             )}>
                                 {sortedListings.map((item) => (

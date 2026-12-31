@@ -586,8 +586,8 @@ export default function ListingDetailContent({ initialListing = null }: { initia
     const availableStock = listing.stock || 5;
 
     return (
-        <div className="min-h-screen bg-background text-foreground pb-24">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6 pt-4">
+        <div className="min-h-screen bg-background text-foreground pb-12">
+            <div className="max-w-7xl 2xl:max-w-[1500px] mx-auto px-4 sm:px-6 space-y-6 pt-4">
 
                 {/* ─── 1. Breadcrumbs & Top Navigation (Tokosm / Tokopedia Reference) ─── */}
                 <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground border-b border-border/60 pb-3">
@@ -1094,38 +1094,6 @@ export default function ListingDetailContent({ initialListing = null }: { initia
                         </div>
                     </div>
                 )}
-            </div>
-
-            {/* ─── Sticky Mobile Action Bar (for small screens) ─── */}
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-card/95 backdrop-blur-md border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] flex items-center gap-2.5 shadow-2xl">
-                <Button
-                    onClick={handleContactDealer}
-                    variant="outline"
-                    className="h-11 px-3.5 rounded-xl border-border"
-                    title="Chat Seller"
-                >
-                    <MessageCircle className="h-4 w-4 text-[#FF6200]" />
-                </Button>
-                <Button
-                    onClick={handleAddToCartClick}
-                    variant="outline"
-                    className="flex-1 h-11 rounded-xl border-2 border-[#FF6200] text-[#FF6200] font-bold text-xs"
-                >
-                    <ShoppingCart className="h-4 w-4 mr-1.5" />
-                    + Add to Cart
-                </Button>
-                <Button
-                    onClick={handleBuyNow}
-                    disabled={actionLoading}
-                    className="flex-1 h-11 bg-[#FF6200] hover:bg-[#E55800] text-white font-black text-xs rounded-xl shadow-md disabled:opacity-60"
-                >
-                    {actionLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
-                    ) : (
-                        <Zap className="h-4 w-4 mr-1.5" />
-                    )}
-                    {actionLoading ? 'Opening...' : 'Pay with HarePay'}
-                </Button>
             </div>
 
             {/* ─── Offer / Negotiation Modal ─── */}
