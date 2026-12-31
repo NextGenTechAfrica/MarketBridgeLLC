@@ -52,9 +52,20 @@ export async function POST(request: Request) {
       .select('id, dealer_id, title, price, status')
       .in('id', listingIds);
 
-    if (listingsErr || !listings || listings.length === 0) {
+    if (listingsErr) {
       console.error('[orders/create] Failed to fetch listings:', listingsErr);
-      return NextResponse.json({ error: 'One or more listings were not found.' }, { status: 404 });
+      return NextResponse.json(
+        { error: `Could not verify listings: ${listingsErr.message}` },
+        { status: 500 }
+      );
+    }
+
+    if (!listings || listings.length === 0) {
+      console.error('[orders/create] No listings found for IDs:', listingIds);
+      return NextResponse.json(
+        { error: `No matching listings found for ID(s): ${listingIds.join(', ')}` },
+        { status: 404 }
+      );
     }
 
     const listingMap = new Map(listings.map((l) => [String(l.id), l]));

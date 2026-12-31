@@ -382,21 +382,54 @@ export default function ListingDetailContent() {
         toast(`Added ${quantity} item(s) to cart`, 'success');
     };
 
-    const handleBuyNow = () => {
+    const handleBuyNow = async () => {
         if (!listing) return;
-        // Add to cart with selected quantity, then navigate to checkout immediately
-        addToCart({
-            listingId: listing.id,
-            title: listing.title,
-            price: listing.current_offered_price || listing.price,
-            image: listing.images?.[0] || '',
-            sellerId: listing.dealer.id,
-        }, quantity);
 
         if (!user) {
+            addToCart({
+                listingId: listing.id,
+                title: listing.title,
+                price: listing.current_offered_price || listing.price,
+                image: listing.images?.[0] || '',
+                sellerId: listing.dealer?.id || '',
+            }, quantity);
             router.push(`/login?redirect=/checkout`);
-        } else {
-            router.push('/checkout');
+            return;
+        }
+
+        // Go straight to HarePay's hosted checkout interface (no intermediate chooser screen)
+        setActionLoading(true);
+        try {
+            const orderRes = await fetch('/api/orders/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    items: [{ listingId: listing.id, quantity }],
+                }),
+            });
+            const orderData = await orderRes.json();
+            if (!orderRes.ok || !orderData?.orderId) {
+                throw new Error(orderData?.error || 'Could not create order record.');
+            }
+
+            const sessionRes = await fetch('/api/payments/harepay/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    orderId: orderData.orderId,
+                    currency: 'NGN',
+                }),
+            });
+            const sessionData = await sessionRes.json();
+            if (!sessionRes.ok || !sessionData?.checkoutUrl) {
+                throw new Error(sessionData?.error || 'HarePay could not initialize checkout session.');
+            }
+
+            window.location.href = sessionData.checkoutUrl;
+        } catch (err: any) {
+            console.error('HarePay checkout error:', err);
+            toast(err?.message || 'Failed to open HarePay checkout.', 'error');
+            setActionLoading(false);
         }
     };
 
@@ -916,14 +949,24 @@ export default function ListingDetailContent() {
                                         <span>+ Add to Cart</span>
                                     </Button>
 
-                                    {/* Buy Now (Direct Checkout) */}
+                                    {/* Pay with HarePay (Direct Hosted Checkout) */}
                                     <Button
                                         type="button"
                                         onClick={handleBuyNow}
-                                        className="w-full h-12 bg-[#FF6200] hover:bg-[#E55800] text-white font-extrabold text-sm rounded-xl transition-all shadow-md shadow-[#FF6200]/25 active:scale-95 flex items-center justify-center gap-2"
+                                        disabled={actionLoading}
+                                        className="w-full h-12 bg-[#FF6200] hover:bg-[#E55800] text-white font-extrabold text-sm rounded-xl transition-all shadow-md shadow-[#FF6200]/25 active:scale-95 flex items-center justify-center gap-2 disabled:opacity-60"
                                     >
-                                        <Zap className="h-4 w-4" />
-                                        <span>Pay with HarePay</span>
+                                        {actionLoading ? (
+                                            <>
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                                <span>Opening HarePay...</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Zap className="h-4 w-4" />
+                                                <span>Pay with HarePay</span>
+                                            </>
+                                        )}
                                     </Button>
 
                                     {/* Secondary Action: Make an Offer */}
@@ -1030,10 +1073,15 @@ export default function ListingDetailContent() {
                 </Button>
                 <Button
                     onClick={handleBuyNow}
-                    className="flex-1 h-11 bg-[#FF6200] hover:bg-[#E55800] text-white font-black text-xs rounded-xl shadow-md"
+                    disabled={actionLoading}
+                    className="flex-1 h-11 bg-[#FF6200] hover:bg-[#E55800] text-white font-black text-xs rounded-xl shadow-md disabled:opacity-60"
                 >
-                    <Zap className="h-4 w-4 mr-1.5" />
-                    Buy Now
+                    {actionLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                    ) : (
+                        <Zap className="h-4 w-4 mr-1.5" />
+                    )}
+                    {actionLoading ? 'Opening...' : 'Pay with HarePay'}
                 </Button>
             </div>
 
