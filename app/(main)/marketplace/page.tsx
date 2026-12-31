@@ -177,7 +177,7 @@ function ListingsContent() {
             } else {
                 const buildQuery = (baseQuery: any) => {
                     let q = baseQuery.eq('status', 'active');
-                    if (category && category !== 'All Categories') q = q.eq('category', category);
+                    if (category && category !== 'All Categories') q = q.ilike('category', category);
                     if (campus && campus !== 'Global' && campus !== '' && campus !== 'all') {
                         q = q.ilike('location', `%${campus}%`);
                     }
