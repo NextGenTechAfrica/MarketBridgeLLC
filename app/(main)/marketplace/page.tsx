@@ -17,7 +17,7 @@ import { CATEGORIES } from '@/lib/categories';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { intelligentSearch, trackSearch, getSearchSuggestions } from '@/lib/ai-search';
+import { intelligentSearch, trackSearch, getRichSearchSuggestions, type SearchSuggestion } from '@/lib/ai-search';
 import { ListingCard } from '@/components/listings/ListingCard';
 
 const supabase = createClient();
@@ -83,7 +83,9 @@ function ListingsContent() {
     const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
     const [showMobileFilters, setShowMobileFilters] = useState(false);
-    const [suggestions, setSuggestions] = useState<string[]>([]);
+    const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
+    const [showSuggestions, setShowSuggestions] = useState(false);
+    const searchFormRef = useRef<HTMLFormElement>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const requestIdRef = useRef(0);
     const hasLoadedRef = useRef(false);
@@ -92,7 +94,7 @@ function ListingsContent() {
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedSearch(search);
-        }, 300);
+        }, 250);
         return () => clearTimeout(timer);
     }, [search]);
 
@@ -102,17 +104,33 @@ function ListingsContent() {
             return;
         }
 
+        let cancelled = false;
         const delayDebounceFn = setTimeout(async () => {
             try {
-                const res = await getSearchSuggestions(search);
-                setSuggestions(res);
+                const res = await getRichSearchSuggestions(search, 6);
+                if (!cancelled) {
+                    setSuggestions(res);
+                }
             } catch (e) {
                 console.error('Failed to get suggestions:', e);
             }
-        }, 300);
+        }, 200);
 
-        return () => clearTimeout(delayDebounceFn);
+        return () => {
+            cancelled = true;
+            clearTimeout(delayDebounceFn);
+        };
     }, [search]);
+
+    useEffect(() => {
+        const handleOutside = (e: MouseEvent) => {
+            if (searchFormRef.current && !searchFormRef.current.contains(e.target as Node)) {
+                setShowSuggestions(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
+    }, []);
 
     useEffect(() => {
         const alertMsg = searchParams?.get('alert');
@@ -254,7 +272,8 @@ function ListingsContent() {
 
     const handleSearch = (e: React.FormEvent) => {
         e.preventDefault();
-        fetchListings();
+        setShowSuggestions(false);
+        setDebouncedSearch(search);
     };
 
     // Client-side sorting
@@ -276,12 +295,14 @@ function ListingsContent() {
 
     const clearAllFilters = () => {
         setSearch('');
+        setDebouncedSearch('');
+        setSuggestions([]);
+        setShowSuggestions(false);
         setCategory('All Categories');
         setCampus('');
         setMinPrice('');
         setMaxPrice('');
         setCondition('all');
-        fetchListings();
     };
 
     return (
@@ -304,16 +325,35 @@ function ListingsContent() {
                         </div>
 
                         {/* Search Input Bar */}
-                        <form onSubmit={handleSearch} className="flex-1 max-w-xl relative">
+                        <form ref={searchFormRef} onSubmit={handleSearch} className="flex-1 max-w-xl relative">
                             <div className="relative">
                                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                 <input
                                     type="text"
-                                    placeholder="Search textbooks, laptops, food, hostellers..."
+                                    placeholder="Search laptop, cream, textbook, food..."
                                     value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    className="w-full bg-background border border-border pl-10 pr-24 h-11 sm:h-12 rounded-2xl text-base sm:text-sm placeholder:text-muted-foreground focus:outline-none focus:border-[#FF6200] focus:ring-2 focus:ring-[#FF6200]/20 transition-all shadow-sm"
+                                    onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+                                    onChange={(e) => {
+                                        setSearch(e.target.value);
+                                        setShowSuggestions(true);
+                                    }}
+                                    className="w-full bg-background border border-border pl-10 pr-32 h-11 sm:h-12 rounded-2xl text-base sm:text-sm placeholder:text-muted-foreground focus:outline-none focus:border-[#FF6200] focus:ring-2 focus:ring-[#FF6200]/20 transition-all shadow-sm"
                                 />
+                                {search && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearch('');
+                                            setDebouncedSearch('');
+                                            setSuggestions([]);
+                                            setShowSuggestions(false);
+                                        }}
+                                        aria-label="Clear search"
+                                        className="absolute right-24 top-1/2 -translate-y-1/2 p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                    >
+                                        <X className="h-4 w-4" />
+                                    </button>
+                                )}
                                 <Button
                                     type="submit"
                                     size="sm"
@@ -323,17 +363,43 @@ function ListingsContent() {
                                 </Button>
                             </div>
 
-                            {/* Suggestions Dropdown */}
-                            {suggestions.length > 0 && (
-                                <div className="absolute top-full left-0 right-0 mt-1 bg-card border border-border rounded-2xl shadow-xl z-50 p-2 space-y-1">
+                            {/* Rich Suggestions Dropdown */}
+                            {showSuggestions && suggestions.length > 0 && (
+                                <div className="absolute top-full left-0 right-0 mt-1.5 bg-card border border-border rounded-2xl shadow-2xl z-50 p-2 space-y-1 max-h-80 overflow-y-auto">
                                     {suggestions.map((sug, i) => (
                                         <button
-                                            key={i}
+                                            key={`${sug.type}-${sug.listingId || sug.query}-${i}`}
                                             type="button"
-                                            onClick={() => { setSearch(sug); fetchListings(); setSuggestions([]); }}
-                                            className="w-full text-left px-3 py-2 text-xs text-foreground hover:bg-zinc-100 dark:hover:bg-white/5 rounded-xl transition-colors font-medium"
+                                            onClick={() => {
+                                                setShowSuggestions(false);
+                                                if (sug.type === 'listing' && sug.listingId) {
+                                                    router.push(`/listings/${sug.listingId}`);
+                                                } else if (sug.type === 'category' && sug.category) {
+                                                    setCategory(sug.category);
+                                                    setSearch('');
+                                                    setDebouncedSearch('');
+                                                } else {
+                                                    setSearch(sug.query);
+                                                    setDebouncedSearch(sug.query);
+                                                }
+                                            }}
+                                            className="w-full text-left px-3 py-2 text-xs text-foreground hover:bg-zinc-100 dark:hover:bg-white/5 rounded-xl transition-colors font-medium flex items-center justify-between gap-2"
                                         >
-                                            {sug}
+                                            <div className="min-w-0">
+                                                <p className="font-bold truncate">{sug.label}</p>
+                                                {sug.category && (
+                                                    <p className="text-[10px] text-muted-foreground capitalize">
+                                                        {sug.type === 'category' ? 'Category' : sug.category}
+                                                    </p>
+                                                )}
+                                            </div>
+                                            {sug.type === 'listing' && sug.price !== undefined ? (
+                                                <span className="text-xs font-black text-[#FF6200] shrink-0">
+                                                    ₦{sug.price.toLocaleString()}
+                                                </span>
+                                            ) : (
+                                                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                            )}
                                         </button>
                                     ))}
                                 </div>

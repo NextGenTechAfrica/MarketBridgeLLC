@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import QRCode from 'react-qr-code';
 import { useRouter } from 'next/navigation';
 import {
     ArrowRight, ShieldCheck, MapPin, GraduationCap, Clock,
-    Store, Sparkles, Check, Smartphone, Zap, Lock, Search,
+    Store, Sparkles, Check, Smartphone, Zap, Lock, Search, X,
     ChevronRight, Star, CheckCircle2, TrendingUp, Layers, Heart
 } from 'lucide-react';
 import { Header } from '@/components/header';
@@ -18,6 +18,7 @@ import { createClient } from '@/lib/supabase/client';
 import { ListingCard } from '@/components/listings/ListingCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { getRichSearchSuggestions, type SearchSuggestion } from '@/lib/ai-search';
 
 const supabase = createClient();
 
@@ -26,16 +27,62 @@ const CAMPUSES = [
 ];
 
 const POPULAR_SEARCHES = [
-    'MacBook Air', 'Calculus textbook', 'Nike Air Force', 'Hostel Mini Fridge', 'Jollof & Chicken', 'iPhone 13', 'Power Bank'
+    'Laptop', 'Cream & Skincare', 'Power Bank', 'Textbooks', 'Jollof', 'Hostel', 'Tote Bag', 'CV Review'
 ];
 
 export default function HomePage() {
     const { user } = useAuth();
     const router = useRouter();
     const [searchQuery, setSearchQuery] = useState('');
+    const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
+    const [showSuggestions, setShowSuggestions] = useState(false);
+    const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+    const searchContainerRef = useRef<HTMLDivElement>(null);
     const [selectedCampus, setSelectedCampus] = useState('cosmopolitan');
     const [trendingListings, setTrendingListings] = useState<any[]>([]);
     const [loadingTrending, setLoadingTrending] = useState(true);
+
+    // Live search autocomplete on the homepage search bar
+    useEffect(() => {
+        const q = searchQuery.trim();
+        if (q.length < 2) {
+            setSuggestions([]);
+            setLoadingSuggestions(false);
+            return;
+        }
+
+        let cancelled = false;
+        setLoadingSuggestions(true);
+        const timer = setTimeout(async () => {
+            try {
+                const res = await getRichSearchSuggestions(q, 6);
+                if (!cancelled) {
+                    setSuggestions(res);
+                    setShowSuggestions(true);
+                }
+            } catch {
+                if (!cancelled) setSuggestions([]);
+            } finally {
+                if (!cancelled) setLoadingSuggestions(false);
+            }
+        }, 200);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [searchQuery]);
+
+    // Dismiss dropdown on outside click
+    useEffect(() => {
+        const handleOutside = (e: MouseEvent) => {
+            if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+                setShowSuggestions(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
+    }, []);
 
     useEffect(() => {
         fetchTrendingListings();
@@ -123,19 +170,40 @@ export default function HomePage() {
                             </p>
                         </div>
 
-                        {/* Omni Search Bar Card */}
-                        <div className="max-w-3xl mx-auto pt-1 sm:pt-2">
-                            <form onSubmit={handleSearch} className="bg-card border-2 border-border focus-within:border-[#FF6200] rounded-2xl sm:rounded-3xl p-2 shadow-2xl transition-all">
+                        {/* Omni Search Bar Card with Live Results */}
+                        <div ref={searchContainerRef} className="max-w-3xl mx-auto pt-1 sm:pt-2 relative z-30">
+                            <form
+                                onSubmit={(e) => {
+                                    setShowSuggestions(false);
+                                    handleSearch(e);
+                                }}
+                                className="bg-card border-2 border-border focus-within:border-[#FF6200] rounded-2xl sm:rounded-3xl p-2 shadow-2xl transition-all"
+                            >
                                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                                    <div className="flex items-center gap-3 px-3 py-2 flex-1">
+                                    <div className="flex items-center gap-3 px-3 py-2 flex-1 min-w-0">
                                         <Search className="h-5 w-5 text-muted-foreground shrink-0" />
                                         <input
                                             type="text"
                                             value={searchQuery}
+                                            onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
                                             onChange={(e) => setSearchQuery(e.target.value)}
-                                            placeholder="What are you looking for?"
+                                            placeholder="Search laptop, cream, textbook, food..."
                                             className="w-full bg-transparent text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                                         />
+                                        {searchQuery && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSearchQuery('');
+                                                    setSuggestions([]);
+                                                    setShowSuggestions(false);
+                                                }}
+                                                aria-label="Clear search"
+                                                className="p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
+                                            >
+                                                <X className="h-4 w-4" />
+                                            </button>
+                                        )}
                                     </div>
 
                                     <Button
@@ -146,6 +214,84 @@ export default function HomePage() {
                                     </Button>
                                 </div>
                             </form>
+
+                            {/* Live Autocomplete Dropdown */}
+                            {showSuggestions && searchQuery.trim().length >= 2 && (
+                                <div className="absolute left-0 right-0 mt-2 bg-card border border-border rounded-2xl shadow-2xl overflow-hidden text-left z-50">
+                                    {loadingSuggestions && suggestions.length === 0 ? (
+                                        <div className="px-4 py-4 text-xs text-muted-foreground">
+                                            Searching items...
+                                        </div>
+                                    ) : suggestions.length > 0 ? (
+                                        <div className="p-2 space-y-1 max-h-80 overflow-y-auto">
+                                            {suggestions.map((sug, idx) => (
+                                                <button
+                                                    key={`${sug.type}-${sug.listingId || sug.query}-${idx}`}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setShowSuggestions(false);
+                                                        if (sug.type === 'listing' && sug.listingId) {
+                                                            router.push(`/listings/${sug.listingId}`);
+                                                        } else if (sug.type === 'category' && sug.category) {
+                                                            router.push(`/marketplace?category=${encodeURIComponent(sug.category)}`);
+                                                        } else {
+                                                            router.push(`/marketplace?q=${encodeURIComponent(sug.query)}`);
+                                                        }
+                                                    }}
+                                                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors text-left"
+                                                >
+                                                    {sug.type === 'listing' ? (
+                                                        <>
+                                                            <div className="h-10 w-10 rounded-lg bg-muted overflow-hidden relative shrink-0">
+                                                                {sug.image ? (
+                                                                    <Image src={sug.image} alt={sug.label} fill className="object-cover" />
+                                                                ) : (
+                                                                    <Store className="h-4 w-4 text-muted-foreground m-auto absolute inset-0" />
+                                                                )}
+                                                            </div>
+                                                            <div className="flex-1 min-w-0">
+                                                                <p className="text-xs sm:text-sm font-bold text-foreground truncate">{sug.label}</p>
+                                                                <p className="text-[11px] text-muted-foreground capitalize">{sug.category}</p>
+                                                            </div>
+                                                            {sug.price !== undefined && (
+                                                                <span className="text-xs font-black text-[#FF6200] shrink-0">
+                                                                    ₦{sug.price.toLocaleString()}
+                                                                </span>
+                                                            )}
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <div className="h-8 w-8 rounded-lg bg-[#FF6200]/10 text-[#FF6200] flex items-center justify-center shrink-0">
+                                                                <Layers className="h-4 w-4" />
+                                                            </div>
+                                                            <div className="flex-1 min-w-0">
+                                                                <p className="text-xs sm:text-sm font-bold text-foreground">{sug.label}</p>
+                                                                <p className="text-[10px] text-muted-foreground">Category match</p>
+                                                            </div>
+                                                            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                                                        </>
+                                                    )}
+                                                </button>
+                                            ))}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowSuggestions(false);
+                                                    router.push(`/marketplace?q=${encodeURIComponent(searchQuery.trim())}`);
+                                                }}
+                                                className="w-full px-3 py-2 text-xs font-bold text-[#FF6200] hover:bg-[#FF6200]/10 rounded-xl flex items-center justify-between transition-colors"
+                                            >
+                                                <span>View all results for &ldquo;{searchQuery.trim()}&rdquo;</span>
+                                                <ArrowRight className="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="px-4 py-4 text-xs text-muted-foreground">
+                                            No direct matches yet. Press Search to explore related items.
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Popular Searches Pills */}
                             <div className="flex items-center sm:justify-center gap-2 pt-3 text-xs overflow-x-auto scrollbar-none pb-1 sm:flex-wrap">
