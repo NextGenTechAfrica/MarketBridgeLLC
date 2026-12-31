@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { normalizeIdentifier } from '@/lib/auth/utils';
-import { Loader2, ArrowRight, ArrowLeft, User as UserIcon, Globe, Mail, GraduationCap, AlertTriangle, ShieldCheck, Store, Lock } from 'lucide-react';
+import { Loader2, ArrowRight, ArrowLeft, User as UserIcon, Globe, Mail, GraduationCap, AlertTriangle, ShieldCheck, Store, Lock, Eye, EyeOff } from 'lucide-react';
 import Link from 'next/link';
 import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -20,7 +20,6 @@ type Role = 'student_buyer' | 'student_seller';
 // ─── Preserved exactly from original ─────────────────────────────────────────
 const UNIVERSITIES = [
     'Cosmopolitan University',
-    'Other',
 ];
 
 const APPROVED_UNIVERSITIES = [
@@ -109,10 +108,12 @@ function SignupContent() {
     const [isLoading, setIsLoading] = useState(false);
     const [sellerError, setSellerError] = useState('');
     const [sellerErrorEmail, setSellerErrorEmail] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
     const [formData, setFormData] = useState({
         fullName: '', email: '', password: '', passwordConfirm: '',
-        university: '', otherUniversity: '',
+        university: '',
         terms: false
     });
 
@@ -194,16 +195,7 @@ function SignupContent() {
         if (formData.password !== formData.passwordConfirm) { toast('Passwords do not match.', 'error'); return; }
         if (!formData.terms) { toast('You must accept the terms and conditions.', 'error'); return; }
 
-        let finalUniversity: string | null = null;
-        if (formData.university === 'Other') {
-            if (!formData.otherUniversity.trim()) {
-                toast('Please specify your university.', 'error');
-                return;
-            }
-            finalUniversity = formData.otherUniversity.trim();
-        } else if (formData.university) {
-            finalUniversity = formData.university;
-        }
+        const finalUniversity: string | null = formData.university || null;
 
         const { signupSchema } = await import('@/lib/validations');
         const [firstName, ...rest] = formData.fullName.trim().split(' ');
@@ -491,24 +483,12 @@ function SignupContent() {
                             <option value="" className="bg-white dark:bg-[#141414] text-foreground">Not a student / Any location</option>
                             {UNIVERSITIES.map(u => (
                                 <option key={u} value={u} className="bg-white dark:bg-[#141414] text-foreground">
-                                    {u === 'Other' ? 'Other university' : u}
+                                    {u}
                                 </option>
                             ))}
                         </select>
                     </div>
                 </div>
-
-                {formData.university === 'Other' && (
-                    <input
-                        name="otherUniversity"
-                        type="text"
-                        value={formData.otherUniversity}
-                        onChange={handleChange}
-                        required
-                        placeholder="Specify your university"
-                        className="w-full h-11 px-4 bg-white dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 transition-all"
-                    />
-                )}
 
                 {/* Passwords */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -518,13 +498,21 @@ function SignupContent() {
                             <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             <input
                                 name="password"
-                                type="password"
+                                type={showPassword ? 'text' : 'password'}
                                 value={formData.password}
                                 onChange={handleChange}
                                 required
                                 placeholder="Min 8 chars"
-                                className="w-full h-11 pl-10 pr-4 bg-white dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 transition-all"
+                                className="w-full h-11 pl-10 pr-10 bg-white dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 transition-all"
                             />
+                            <button
+                                type="button"
+                                onClick={() => setShowPassword(p => !p)}
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                            >
+                                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
                         </div>
                     </div>
                     <div className="space-y-1.5">
@@ -533,13 +521,21 @@ function SignupContent() {
                             <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             <input
                                 name="passwordConfirm"
-                                type="password"
+                                type={showConfirmPassword ? 'text' : 'password'}
                                 value={formData.passwordConfirm}
                                 onChange={handleChange}
                                 required
                                 placeholder="••••••••"
-                                className="w-full h-11 pl-10 pr-4 bg-white dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 transition-all"
+                                className="w-full h-11 pl-10 pr-10 bg-white dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 transition-all"
                             />
+                            <button
+                                type="button"
+                                onClick={() => setShowConfirmPassword(p => !p)}
+                                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                            >
+                                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
                         </div>
                     </div>
                 </div>
