@@ -539,8 +539,8 @@ export default function OrderDetailPage() {
                             </Card>
                         )}
 
-                        {/* Note */}
-                        {order.notes && (
+                        {/* Note (skip internal JSON order payloads) */}
+                        {order.notes && !order.notes.trim().startsWith('{') && (
                             <div className="p-6 bg-zinc-50 border border-zinc-100 rounded-3xl">
                                 <p className="text-[9px] font-black uppercase tracking-widest text-zinc-400 mb-1">Additional Notes</p>
                                 <p className="text-xs text-zinc-500 italic font-medium">{order.notes}</p>
