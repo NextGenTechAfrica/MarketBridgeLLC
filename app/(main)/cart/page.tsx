@@ -219,7 +219,7 @@ export default function CartPage() {
 
                             <div className="space-y-3 pt-2">
                                 <Button
-                                    className="w-full h-13 bg-[#FF6200] hover:bg-[#E55800] text-white rounded-2xl font-black text-sm uppercase tracking-wider transition-all shadow-lg shadow-[#FF6200]/25 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                                    className="w-full h-14 bg-[#FF6200] hover:bg-[#E55800] text-white rounded-2xl font-black text-sm uppercase tracking-wider transition-all shadow-lg shadow-[#FF6200]/25 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
                                     onClick={() => router.push('/checkout')}
                                     disabled={items.length === 0}
                                 >
