@@ -111,7 +111,7 @@ export async function POST(req: Request) {
     const resolvedSuccessUrl =
       successUrl ?? `${appBaseUrl}/orders/${encodeURIComponent(order.id)}?payment=success`;
     const resolvedCancelUrl =
-      cancelUrl ?? `${appBaseUrl}/orders/${encodeURIComponent(order.id)}?payment=cancelled`;
+      cancelUrl ?? `${appBaseUrl}/marketplace`;
 
     const idemKey =
       idempotencyKey ?? harePayClient.generateIdempotencyKey('checkout', order.id);

@@ -452,6 +452,7 @@ export default function ListingDetailContent({ initialListing = null }: { initia
                 body: JSON.stringify({
                     orderId: orderData.orderId,
                     currency: 'NGN',
+                    cancelUrl: `${window.location.origin}/marketplace`,
                 }),
             });
             const sessionData = await sessionRes.json();
