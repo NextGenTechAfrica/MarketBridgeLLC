@@ -102,30 +102,30 @@ export default function HomePage() {
             <main className="flex-1 w-full flex flex-col items-center">
 
                 {/* ─── 1. HERO SECTION WITH PROMINENT CAMPUS SEARCH (Tokosm Inspiration) ─── */}
-                <section className="w-full bg-gradient-to-b from-orange-500/5 via-transparent to-background border-b border-border/50 py-12 md:py-20 px-4 sm:px-6">
-                    <div className="max-w-5xl mx-auto text-center space-y-6">
+                <section className="w-full bg-gradient-to-b from-orange-500/5 via-transparent to-background border-b border-border/50 py-8 sm:py-12 md:py-20 px-4 sm:px-6">
+                    <div className="max-w-5xl mx-auto text-center space-y-5 sm:space-y-6">
 
                         {/* Top Trust Pill */}
-                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FF6200]/10 border border-[#FF6200]/20 text-[#FF6200] text-xs font-black uppercase tracking-wider">
-                            <ShieldCheck className="h-4 w-4" />
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FF6200]/10 border border-[#FF6200]/20 text-[#FF6200] text-[11px] sm:text-xs font-black uppercase tracking-wider">
+                            <ShieldCheck className="h-4 w-4 shrink-0" />
                             <span>#1 Campus Marketplace in Abuja</span>
                         </div>
 
                         {/* Headline */}
-                        <div className="space-y-3">
-                            <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-foreground font-heading leading-[1.08]">
+                        <div className="space-y-2.5 sm:space-y-3">
+                            <h1 className="text-3xl sm:text-6xl font-black tracking-tight text-foreground font-heading leading-[1.1]">
                                 Abuja&apos;s campus marketplace,{' '}
                                 <span className="text-[#FF6200]">built for students.</span>
                             </h1>
-                            <p className="text-base sm:text-lg text-muted-foreground font-normal max-w-2xl mx-auto leading-relaxed">
+                            <p className="text-sm sm:text-lg text-muted-foreground font-normal max-w-2xl mx-auto leading-relaxed">
                                 Buy and sell securely with verified student classmates at Cosmopolitan University.
                                 Hostel delivery in minutes with Zero-Fraud Escrow Protection.
                             </p>
                         </div>
 
                         {/* Omni Search Bar Card */}
-                        <div className="max-w-3xl mx-auto pt-2">
-                            <form onSubmit={handleSearch} className="bg-card border-2 border-border focus-within:border-[#FF6200] rounded-3xl p-2 shadow-2xl transition-all">
+                        <div className="max-w-3xl mx-auto pt-1 sm:pt-2">
+                            <form onSubmit={handleSearch} className="bg-card border-2 border-border focus-within:border-[#FF6200] rounded-2xl sm:rounded-3xl p-2 shadow-2xl transition-all">
                                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                                     <div className="flex items-center gap-3 px-3 py-2 flex-1">
                                         <Search className="h-5 w-5 text-muted-foreground shrink-0" />
@@ -133,14 +133,14 @@ export default function HomePage() {
                                             type="text"
                                             value={searchQuery}
                                             onChange={(e) => setSearchQuery(e.target.value)}
-                                            placeholder="What are you looking for? (e.g. MacBook, Calculus textbook, Air Force...)"
-                                            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                                            placeholder="What are you looking for?"
+                                            className="w-full bg-transparent text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                                         />
                                     </div>
 
                                     <Button
                                         type="submit"
-                                        className="h-12 px-8 bg-[#FF6200] hover:bg-[#E55800] text-white font-black text-sm rounded-2xl shadow-md shadow-[#FF6200]/25 transition-all shrink-0 active:scale-95"
+                                        className="h-11 sm:h-12 px-8 bg-[#FF6200] hover:bg-[#E55800] text-white font-black text-sm rounded-xl sm:rounded-2xl shadow-md shadow-[#FF6200]/25 transition-all shrink-0 active:scale-95"
                                     >
                                         Search Market
                                     </Button>
@@ -148,14 +148,14 @@ export default function HomePage() {
                             </form>
 
                             {/* Popular Searches Pills */}
-                            <div className="flex flex-wrap items-center justify-center gap-2 pt-3 text-xs">
-                                <span className="text-muted-foreground font-semibold">Popular:</span>
+                            <div className="flex items-center sm:justify-center gap-2 pt-3 text-xs overflow-x-auto scrollbar-none pb-1 sm:flex-wrap">
+                                <span className="text-muted-foreground font-semibold shrink-0">Popular:</span>
                                 {POPULAR_SEARCHES.map((item) => (
                                     <button
                                         key={item}
                                         type="button"
                                         onClick={() => router.push(`/marketplace?q=${encodeURIComponent(item)}`)}
-                                        className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-white/5 hover:bg-orange-500/10 hover:text-[#FF6200] text-muted-foreground transition-colors font-medium cursor-pointer"
+                                        className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-white/5 hover:bg-orange-500/10 hover:text-[#FF6200] text-muted-foreground transition-colors font-medium cursor-pointer shrink-0"
                                     >
                                         {item}
                                     </button>
@@ -202,12 +202,12 @@ export default function HomePage() {
                         </Link>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10 gap-3">
+                    <div className="flex overflow-x-auto scrollbar-none gap-3 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10">
                         {CATEGORIES.map((cat) => (
                             <Link
                                 key={cat.id}
                                 href={`/marketplace?category=${encodeURIComponent(cat.name)}`}
-                                className="group p-3.5 rounded-2xl bg-card border border-border hover:border-[#FF6200]/50 hover:shadow-lg transition-all flex flex-col items-center text-center space-y-2 hover:-translate-y-1"
+                                className="group p-3 sm:p-3.5 rounded-2xl bg-card border border-border hover:border-[#FF6200]/50 hover:shadow-lg transition-all flex flex-col items-center text-center space-y-2 hover:-translate-y-1 shrink-0 w-24 sm:w-auto"
                             >
                                 <div className={`w-12 h-12 rounded-2xl ${cat.bg} flex items-center justify-center transition-transform group-hover:scale-110`}>
                                     <cat.icon className={`h-6 w-6 ${cat.color}`} />

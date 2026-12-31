@@ -1097,7 +1097,7 @@ export default function ListingDetailContent({ initialListing = null }: { initia
             </div>
 
             {/* ─── Sticky Mobile Action Bar (for small screens) ─── */}
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border p-3 flex items-center gap-2.5 shadow-2xl">
+            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-card/95 backdrop-blur-md border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] flex items-center gap-2.5 shadow-2xl">
                 <Button
                     onClick={handleContactDealer}
                     variant="outline"

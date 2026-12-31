@@ -299,7 +299,7 @@ function ListingsContent() {
                                 Browse <span className="text-[#FF6200]">Verified Deals</span>
                             </h1>
                             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                                Trade safely with classmates across Abuja universities with zero-fraud escrow protection.
+                                Trade safely with classmates at Cosmopolitan University with zero-fraud escrow protection.
                             </p>
                         </div>
 
@@ -312,7 +312,7 @@ function ListingsContent() {
                                     placeholder="Search textbooks, laptops, food, hostellers..."
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    className="w-full bg-background border border-border pl-10 pr-24 h-12 rounded-2xl text-sm placeholder:text-muted-foreground focus:outline-none focus:border-[#FF6200] focus:ring-2 focus:ring-[#FF6200]/20 transition-all shadow-sm"
+                                    className="w-full bg-background border border-border pl-10 pr-24 h-11 sm:h-12 rounded-2xl text-base sm:text-sm placeholder:text-muted-foreground focus:outline-none focus:border-[#FF6200] focus:ring-2 focus:ring-[#FF6200]/20 transition-all shadow-sm"
                                 />
                                 <Button
                                     type="submit"

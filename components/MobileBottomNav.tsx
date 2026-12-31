@@ -13,8 +13,11 @@ export const MobileBottomNav = () => {
     const { user } = useAuth();
     const { itemCount } = useCart();
 
-    // Don't show on certain pages
-    const isProtectedPath = pathname?.startsWith('/admin') || pathname?.startsWith('/seller');
+    // Don't show on admin, seller, or listing detail pages (which have their own sticky action bar)
+    const isProtectedPath =
+        pathname?.startsWith('/admin') ||
+        pathname?.startsWith('/seller') ||
+        pathname?.startsWith('/listings/');
     if (isProtectedPath) {
         return null;
     }
@@ -64,8 +67,8 @@ export const MobileBottomNav = () => {
     ];
 
     return (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[90] bg-white dark:bg-[#0A0A0A] border-t border-zinc-200 dark:border-white/5 h-[72px] px-2 safe-area-bottom">
-            <div className="flex h-full items-center justify-around max-w-lg mx-auto">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[90] bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-200 dark:border-white/5 min-h-[64px] px-2 safe-area-bottom">
+            <div className="flex h-16 items-center justify-around max-w-lg mx-auto">
                 {navItems.filter(item => item.show).map((item) => {
                     const isActive = pathname === item.href;
                     const Icon = item.icon;

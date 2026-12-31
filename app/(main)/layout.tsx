@@ -38,7 +38,7 @@ export default function MainLayout({
     return (
         <div className="flex flex-col min-h-screen">
             {!isDashboard && <Header />}
-            <main className={`flex-1 pt-16 ${!isDashboard ? 'pb-16 md:pb-0' : ''}`}>{children}</main>
+            <main className={`flex-1 ${!isDashboard ? 'pb-20 md:pb-0' : ''}`}>{children}</main>
             {!isDashboard && <Footer />}
             {!isDashboard && <MobileBottomNav />}
         </div>
