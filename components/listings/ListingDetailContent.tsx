@@ -15,8 +15,10 @@ import {
     CheckCircle, ChevronRight, Share2, HelpCircle, Minus, Plus, Truck,
     CheckCircle2, Info, Flag, Sparkles, Building2, ExternalLink, ArrowRight
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { openHarePayPopup } from '@/lib/payment/harepay-popup';
+
+const supabase = createClient();
 import { startConversation } from '@/lib/chat';
 import { ReviewsSection } from '@/components/ReviewsSection';
 import { cn } from '@/lib/utils';
@@ -199,6 +201,11 @@ export default function ListingDetailContent() {
         setError('');
         try {
             const listingId = Array.isArray(params?.id) ? params?.id[0] : params?.id;
+            if (!listingId) {
+                setError('Invalid listing ID.');
+                return;
+            }
+
             const { data, error: queryError } = await supabase
                 .from('listings')
                 .select(`
@@ -209,7 +216,6 @@ export default function ListingDetailContent() {
                         is_verified,
                         photo_url,
                         store_type,
-                        phone_number,
                         subscription_plan,
                         university
                     )
@@ -231,24 +237,40 @@ export default function ListingDetailContent() {
                 if (simpleListing) {
                     const { data: dealerData } = await supabase
                         .from('users')
-                        .select('id, display_name, is_verified, photo_url, store_type, phone_number, subscription_plan, university')
+                        .select('id, display_name, is_verified, photo_url, store_type, subscription_plan, university')
                         .eq('id', simpleListing.dealer_id)
-                        .single();
+                        .maybeSingle();
 
-                    const fullListing = { ...simpleListing, dealer: dealerData || {} };
+                    const fallbackDealer = {
+                        id: simpleListing.dealer_id,
+                        display_name: 'Verified Seller',
+                        is_verified: Boolean(simpleListing.is_verified_listing),
+                        university: simpleListing.campus || 'Cosmopolitan University',
+                    };
+                    const fullListing = { ...simpleListing, dealer: dealerData || fallbackDealer };
                     setListing(fullListing);
                     getRelatedListings(fullListing.id).then(res => setRelatedListings(res)).catch(e => console.error(e));
                     return;
                 }
             }
 
-            setListing(data);
             if (data) {
-                getRelatedListings(data.id).then(res => setRelatedListings(res)).catch(e => console.error(e));
+                const fallbackDealer = {
+                    id: data.dealer_id,
+                    display_name: 'Verified Seller',
+                    is_verified: Boolean(data.is_verified_listing),
+                    university: data.campus || 'Cosmopolitan University',
+                };
+                const normalized = { ...data, dealer: data.dealer || fallbackDealer };
+                setListing(normalized);
+                getRelatedListings(normalized.id).then(res => setRelatedListings(res)).catch(e => console.error(e));
+            } else {
+                setError('Listing not found or no longer active.');
             }
         } catch (err: unknown) {
             console.error('Error fetching listing:', err);
-            setError('Listing not found or no longer active.');
+            const msg = err instanceof Error ? err.message : (err as { message?: string })?.message;
+            setError(msg || 'Listing not found or no longer active.');
         } finally {
             setLoading(false);
         }
