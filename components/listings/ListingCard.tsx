@@ -38,7 +38,8 @@ export interface ListingCardProps {
 }
 
 export function ListingCard({ listing, variant = 'grid', className }: ListingCardProps) {
-    const imageUrl = listing.images && listing.images.length > 0 ? listing.images[0] : null;
+    const [imgError, setImgError] = React.useState(false);
+    const imageUrl = !imgError && listing.images && listing.images.length > 0 ? listing.images[0] : null;
     const sellerName = listing.seller?.display_name || 'Verified Seller';
     const isVerified = listing.seller?.is_verified || listing.is_verified_listing || listing.verification_status === 'verified';
     const location = listing.location || listing.campus || 'Nigeria';
@@ -59,6 +60,7 @@ export function ListingCard({ listing, variant = 'grid', className }: ListingCar
                             src={imageUrl}
                             alt={listing.title}
                             fill
+                            onError={() => setImgError(true)}
                             className="object-cover group-hover:scale-105 transition-transform duration-500"
                         />
                     ) : (
@@ -136,6 +138,7 @@ export function ListingCard({ listing, variant = 'grid', className }: ListingCar
                         src={imageUrl}
                         alt={listing.title}
                         fill
+                        onError={() => setImgError(true)}
                         className="object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                 ) : (

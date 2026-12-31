@@ -98,7 +98,7 @@ BEGIN
       'Fast-charging 20,000mAh power bank, barely used. Perfect for long lecture days. Great item to test HarePay escrow checkout.',
       4500.00,
       'gadgets',
-      ARRAY['https://images.unsplash.com/photo-1609592806596-b43bada2f2c3?auto=format&fit=crop&w=800&q=80'],
+      ARRAY['https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5?auto=format&fit=crop&w=800&q=80'],
       'Brand New'
     ),
     (
