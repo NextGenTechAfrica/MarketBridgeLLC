@@ -309,16 +309,16 @@ export function verifyHarePayWebhookSignature({
     return { valid: false, reason: 'Missing webhook secret configuration' };
   }
   if (!timestamp || !timestamp.trim()) {
-    return { valid: false, reason: 'Missing X-Lodum-Timestamp header' };
+    return { valid: false, reason: 'Missing X-HarePay-Timestamp / X-Lodum-Timestamp header' };
   }
   if (!signatureHeader || !signatureHeader.trim()) {
-    return { valid: false, reason: 'Missing X-Lodum-Signature header' };
+    return { valid: false, reason: 'Missing X-HarePay-Signature / X-Lodum-Signature header' };
   }
 
   // Validate timestamp to prevent replay attacks
   const tsNum = Number(timestamp);
   if (!Number.isFinite(tsNum) || tsNum <= 0) {
-    return { valid: false, reason: 'Invalid X-Lodum-Timestamp value' };
+    return { valid: false, reason: 'Invalid webhook timestamp value' };
   }
   // Support both seconds and milliseconds defensively
   const tsSeconds = tsNum > 1e12 ? Math.floor(tsNum / 1000) : Math.floor(tsNum);

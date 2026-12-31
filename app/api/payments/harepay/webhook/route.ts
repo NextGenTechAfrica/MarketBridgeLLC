@@ -28,11 +28,24 @@ export async function POST(req: Request) {
     // 1. Read exact raw body bytes BEFORE JSON parsing
     const rawBody = await req.text();
 
-    const signatureHeader = req.headers.get('x-lodum-signature') ?? '';
-    const timestamp = req.headers.get('x-lodum-timestamp') ?? '';
-    const eventType = req.headers.get('x-lodum-event');
-    const eventId = req.headers.get('x-lodum-event-id');
-    const attempt = req.headers.get('x-lodum-attempt');
+    // Live HarePay dashboard uses X-HarePay-Signature; fall back to legacy X-Lodum-* headers
+    const signatureHeader =
+      req.headers.get('x-harepay-signature') ??
+      req.headers.get('x-lodum-signature') ??
+      '';
+    const timestamp =
+      req.headers.get('x-harepay-timestamp') ??
+      req.headers.get('x-lodum-timestamp') ??
+      '';
+    const eventType =
+      req.headers.get('x-harepay-event') ??
+      req.headers.get('x-lodum-event');
+    const eventId =
+      req.headers.get('x-harepay-event-id') ??
+      req.headers.get('x-lodum-event-id');
+    const attempt =
+      req.headers.get('x-harepay-attempt') ??
+      req.headers.get('x-lodum-attempt');
 
     const webhookSecret = process.env.HAREPAY_WEBHOOK_SECRET ?? '';
     if (!webhookSecret.trim()) {
@@ -45,7 +58,7 @@ export async function POST(req: Request) {
 
     if (!signatureHeader || !timestamp) {
       return NextResponse.json(
-        { error: 'Missing required signature headers (X-Lodum-Signature, X-Lodum-Timestamp)' },
+        { error: 'Missing required signature headers (X-HarePay-Signature, X-HarePay-Timestamp)' },
         { status: 400 }
       );
     }

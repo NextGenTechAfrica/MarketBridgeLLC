@@ -6,21 +6,18 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
     ShieldCheck, Zap, Loader2, ArrowLeft, Building2,
-    UploadCloud, CheckCircle2, Copy, Check, Clock, Info, AlertCircle
+    CheckCircle2, Lock, CreditCard, Landmark, AlertCircle, ExternalLink
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
+
+type PaymentMethod = 'bank_transfer' | 'card';
 
 const Separator = ({ className }: { className?: string }) => (
     <div className={cn("h-[1px] w-full bg-border", className)} />
 );
-
-const supabase = createClient();
 
 export default function CheckoutPage() {
     const router = useRouter();
@@ -29,149 +26,99 @@ export default function CheckoutPage() {
     const { toast } = useToast();
 
     const [actionLoading, setActionLoading] = useState(false);
-    const [uploading, setUploading] = useState(false);
-    const [copiedAccount, setCopiedAccount] = useState(false);
-
-    // Form State
-    const [paymentRef, setPaymentRef] = useState('');
-    const [proofUrl, setProofUrl] = useState<string | null>(null);
-    const [agreed, setAgreed] = useState(false);
+    const [selectedMethods, setSelectedMethods] = useState<PaymentMethod[]>(['bank_transfer', 'card']);
     const [useCoins, setUseCoins] = useState(false);
+    const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
     const maxRedeemable = Math.min(user?.coins_balance || 0, total);
-
-    // Bank Details State (Default: Moniepoint Escrow Account)
-    const [bankDetails, setBankDetails] = useState({
-        account_number: '9022858358',
-        bank_name: 'Moniepoint MFB',
-        account_name: 'MarketBridge Escrow'
-    });
+    const payableTotal = useCoins ? Math.max(0, total - maxRedeemable) : total;
 
     useEffect(() => {
         if (!authLoading && !user) {
             router.push('/login?redirect=/checkout');
         }
-        if (!authLoading && items.length === 0) {
+        if (!authLoading && items.length === 0 && !actionLoading) {
             router.push('/cart');
         }
-    }, [user, authLoading, items, router]);
+    }, [user, authLoading, items.length, actionLoading, router]);
 
-    // Fetch dynamic bank settings
-    useEffect(() => {
-        const fetchSettings = async () => {
-            const { data } = await supabase
-                .from('platform_settings')
-                .select('value')
-                .eq('key', 'bank_details')
-                .single();
-
-            if (data?.value) {
-                setBankDetails(data.value);
+    const toggleMethod = (method: PaymentMethod) => {
+        setSelectedMethods((prev) => {
+            if (prev.includes(method)) {
+                // Keep at least one method selected
+                if (prev.length === 1) return prev;
+                return prev.filter((m) => m !== method);
             }
-        };
-        fetchSettings();
-    }, []);
-
-    const handleCopyAccount = () => {
-        if (typeof navigator !== 'undefined') {
-            navigator.clipboard.writeText(bankDetails.account_number);
-            setCopiedAccount(true);
-            toast('Account number copied to clipboard', 'success');
-            setTimeout(() => setCopiedAccount(false), 2500);
-        }
+            return [...prev, method];
+        });
     };
 
-    const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (!e.target.files || e.target.files.length === 0) return;
-        if (!user) {
-            toast('User not authenticated. Please log in.', 'error');
-            return;
-        }
-
-        setUploading(true);
-        const file = e.target.files[0];
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${user.id}-${Date.now()}.${fileExt}`;
-        const filePath = `${fileName}`;
-
-        try {
-            const { error: uploadError } = await supabase.storage
-                .from('receipts')
-                .upload(filePath, file);
-
-            if (uploadError) throw uploadError;
-
-            const { data } = supabase.storage
-                .from('receipts')
-                .getPublicUrl(filePath);
-
-            setProofUrl(data.publicUrl);
-            toast('Receipt uploaded successfully!', 'success');
-        } catch (error) {
-            console.error('Error uploading receipt:', error);
-            toast('Failed to upload receipt. Please try again.', 'error');
-        } finally {
-            setUploading(false);
-        }
-    };
-
-    const handleConfirmPayment = async () => {
+    const handleHarePayCheckout = async () => {
         if (!user || items.length === 0) return;
-        if (!paymentRef || !proofUrl || !agreed) {
-            toast('Please complete all verification fields and confirm transfer.', 'error');
-            return;
-        }
 
+        setCheckoutError(null);
         setActionLoading(true);
 
         try {
-            const response = await fetch('/api/orders/create', {
+            // 1. Create order in Supabase (status: awaiting_payment, provider: harepay)
+            const orderRes = await fetch('/api/orders/create', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    userId: user.id,
-                    items: items.map(item => ({
+                    items: items.map((item) => ({
                         listingId: item.listingId,
                         quantity: item.quantity,
-                        price: item.price,
-                        sellerId: item.sellerId
                     })),
-                    totalAmount: useCoins ? total - maxRedeemable : total,
                     coinsRedeemed: useCoins ? maxRedeemable : 0,
-                    proofUrl,
-                    paymentRef
-                })
+                }),
             });
 
-            if (!response.ok) {
-                const errorData = await response.json();
-                throw new Error(errorData.error || 'Order creation failed');
+            const orderData = await orderRes.json();
+            if (!orderRes.ok || !orderData?.orderId) {
+                throw new Error(orderData?.error || 'Could not create order record.');
             }
 
-            const data = await response.json();
+            // 2. Create hosted HarePay checkout session
+            const sessionRes = await fetch('/api/payments/harepay/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    orderId: orderData.orderId,
+                    currency: 'NGN',
+                    methods: selectedMethods,
+                }),
+            });
 
+            const sessionData = await sessionRes.json();
+            if (!sessionRes.ok || !sessionData?.checkoutUrl) {
+                throw new Error(
+                    sessionData?.error || 'HarePay could not initialize checkout session.'
+                );
+            }
+
+            // 3. Clear cart and redirect to HarePay Hosted Escrow Checkout
             clearCart();
-            toast('Order submitted successfully! Escrow verification underway.', 'success');
-            router.push(`/orders?new=${data.orderId}`);
-
+            toast('Redirecting to HarePay Escrow...', 'success');
+            window.location.href = sessionData.checkoutUrl;
         } catch (err: any) {
-            console.error('Checkout error:', err);
-            toast(err.message || 'Failed to place order. Please try again.', 'error');
-        } finally {
+            const message = err?.message || 'Failed to start HarePay checkout. Please try again.';
+            console.error('HarePay checkout error:', err);
+            setCheckoutError(message);
+            toast(message, 'error');
             setActionLoading(false);
         }
     };
 
-    if (authLoading || (items.length === 0 && !authLoading)) {
+    if (authLoading || (items.length === 0 && !actionLoading)) {
         return (
             <div className="min-h-screen bg-background flex flex-col items-center justify-center space-y-4">
                 <Loader2 className="h-10 w-10 animate-spin text-[#FF6200]" />
-                <p className="text-xs font-semibold text-muted-foreground animate-pulse">Loading secure checkout...</p>
+                <p className="text-xs font-semibold text-muted-foreground animate-pulse">
+                    Loading HarePay escrow checkout...
+                </p>
             </div>
         );
     }
-
-    const payableTotal = useCoins ? Math.max(0, total - maxRedeemable) : total;
 
     return (
         <div className="min-h-screen bg-background text-foreground py-8 md:py-12">
@@ -189,149 +136,162 @@ export default function CheckoutPage() {
                     </button>
                 </div>
 
-                {/* Page Title & Escrow Explanation */}
+                {/* Page Title & HarePay Escrow Explanation */}
                 <div className="text-center max-w-2xl mx-auto space-y-3">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FF6200]/10 border border-[#FF6200]/20 text-[#FF6200] text-xs font-bold">
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#FF6200]/10 border border-[#FF6200]/20 text-[#FF6200] text-xs font-bold">
                         <ShieldCheck className="h-4 w-4" />
-                        <span>Zero-Fraud Escrow Transfer</span>
+                        <span>Secured by HarePay Escrow</span>
                     </div>
 
                     <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-foreground font-heading">
-                        Order <span className="text-[#FF6200]">Escrow Checkout</span>
+                        HarePay <span className="text-[#FF6200]">Escrow Checkout</span>
                     </h1>
 
                     <p className="text-sm text-muted-foreground leading-relaxed">
-                        To ensure 0% buyer transaction fees, transfer the exact order amount directly to our verified escrow account.
-                        Funds remain safely locked until you inspect and receive your items on campus.
+                        Pay securely via HarePay hosted checkout. Your funds are held safely in escrow and are{' '}
+                        <strong className="text-foreground">never released to the seller</strong> until you inspect your order and confirm delivery.
                     </p>
                 </div>
 
                 {/* Main 2-Column Grid */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pt-2">
 
-                    {/* Left Column: Escrow Bank Details & Payment Proof */}
+                    {/* Left Column: HarePay Payment Methods & Escrow Guarantee */}
                     <div className="lg:col-span-7 space-y-6">
-
-                        {/* Escrow Bank Account Card */}
-                        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 relative overflow-hidden">
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs font-black uppercase tracking-wider text-[#FF6200]">
-                                    MarketBridge Escrow Account
-                                </span>
-                                <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                    <CheckCircle2 className="h-3 w-3" /> 0% Fee
-                                </span>
-                            </div>
-
-                            <div className="p-5 rounded-2xl bg-zinc-50 dark:bg-white/5 border border-border space-y-4">
+                        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
+                            <div className="flex items-center justify-between gap-3">
                                 <div>
-                                    <span className="text-xs text-muted-foreground">Account Number</span>
-                                    <div className="flex items-center justify-between mt-1">
-                                        <p className="text-3xl font-black text-foreground tracking-tight font-mono">
-                                            {bankDetails.account_number}
-                                        </p>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={handleCopyAccount}
-                                            className="rounded-xl border-border text-xs font-bold gap-1.5"
-                                        >
-                                            {copiedAccount ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                                            {copiedAccount ? 'Copied' : 'Copy'}
-                                        </Button>
-                                    </div>
+                                    <span className="text-xs font-black uppercase tracking-wider text-[#FF6200]">
+                                        HarePay Hosted Checkout
+                                    </span>
+                                    <h2 className="text-lg font-black text-foreground font-heading mt-0.5">
+                                        Choose how you want to pay
+                                    </h2>
                                 </div>
-
-                                <Separator />
-
-                                <div className="grid grid-cols-2 gap-4 text-xs">
-                                    <div>
-                                        <span className="text-muted-foreground">Bank Name</span>
-                                        <p className="font-bold text-foreground text-sm mt-0.5">{bankDetails.bank_name}</p>
-                                    </div>
-                                    <div>
-                                        <span className="text-muted-foreground">Account Name</span>
-                                        <p className="font-bold text-foreground text-sm mt-0.5">{bankDetails.account_name}</p>
-                                    </div>
-                                </div>
+                                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
+                                    <Lock className="h-3 w-3" /> Encrypted
+                                </span>
                             </div>
 
-                            {/* Verification Form */}
-                            <div className="space-y-5 pt-2">
-                                <h3 className="text-base font-black text-foreground font-heading">
-                                    Payment Verification
-                                </h3>
-
-                                <div className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="ref" className="text-xs font-bold text-foreground">
-                                            Transaction Reference or Sender Name
-                                        </Label>
-                                        <Input
-                                            id="ref"
-                                            value={paymentRef}
-                                            onChange={(e) => setPaymentRef(e.target.value)}
-                                            placeholder="e.g. Ref: 20261010-XYZ or John Doe"
-                                            className="h-12 rounded-xl text-sm bg-background border-border"
-                                        />
+                            {/* Method Selector */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => toggleMethod('bank_transfer')}
+                                    className={cn(
+                                        "p-4 rounded-2xl border text-left transition-all flex items-start gap-3 cursor-pointer",
+                                        selectedMethods.includes('bank_transfer')
+                                            ? "border-[#FF6200] bg-[#FF6200]/5"
+                                            : "border-border bg-background hover:bg-muted/40"
+                                    )}
+                                >
+                                    <div className={cn(
+                                        "h-10 w-10 rounded-xl flex items-center justify-center shrink-0",
+                                        selectedMethods.includes('bank_transfer')
+                                            ? "bg-[#FF6200] text-white"
+                                            : "bg-muted text-muted-foreground"
+                                    )}>
+                                        <Landmark className="h-5 w-5" />
                                     </div>
-
-                                    <div className="space-y-2">
-                                        <Label className="text-xs font-bold text-foreground">
-                                            Upload Transfer Receipt (Screenshot)
-                                        </Label>
-                                        <div className="border-2 border-dashed border-border rounded-2xl p-6 text-center hover:border-[#FF6200]/50 transition-colors cursor-pointer relative bg-zinc-50/50 dark:bg-white/5">
-                                            <input
-                                                type="file"
-                                                accept="image/*"
-                                                onChange={handleFileUpload}
-                                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                                disabled={uploading}
-                                            />
-                                            {uploading ? (
-                                                <div className="flex flex-col items-center gap-2">
-                                                    <Loader2 className="h-8 w-8 text-[#FF6200] animate-spin" />
-                                                    <p className="text-xs font-bold text-[#FF6200]">Uploading receipt...</p>
-                                                </div>
-                                            ) : proofUrl ? (
-                                                <div className="flex flex-col items-center gap-2">
-                                                    <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-                                                    <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Receipt Attached</p>
-                                                    <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] underline text-[#FF6200] z-10 relative">
-                                                        Preview uploaded image
-                                                    </a>
-                                                </div>
-                                            ) : (
-                                                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                                                    <UploadCloud className="h-8 w-8 text-[#FF6200]" />
-                                                    <p className="text-xs font-bold text-foreground">Click or drag screenshot here</p>
-                                                    <p className="text-[10px] text-muted-foreground">PNG, JPG or JPEG up to 5MB</p>
-                                                </div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-sm font-bold text-foreground">Bank Transfer</p>
+                                            {selectedMethods.includes('bank_transfer') && (
+                                                <CheckCircle2 className="h-4 w-4 text-[#FF6200] shrink-0" />
                                             )}
                                         </div>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            Instant transfer verified automatically by HarePay.
+                                        </p>
                                     </div>
+                                </button>
 
-                                    {/* Agreement Checkbox */}
-                                    <div className="flex items-start gap-3 pt-2">
-                                        <input
-                                            type="checkbox"
-                                            id="agree"
-                                            checked={agreed}
-                                            onChange={(e) => setAgreed(e.target.checked)}
-                                            className="mt-1 h-4 w-4 rounded border-border text-[#FF6200] focus:ring-[#FF6200] cursor-pointer"
-                                        />
-                                        <label htmlFor="agree" className="text-xs text-muted-foreground leading-snug cursor-pointer select-none">
-                                            I confirm that I have transferred exactly <strong className="text-foreground">₦{payableTotal.toLocaleString()}</strong> to the MarketBridge Escrow account above.
-                                        </label>
+                                <button
+                                    type="button"
+                                    onClick={() => toggleMethod('card')}
+                                    className={cn(
+                                        "p-4 rounded-2xl border text-left transition-all flex items-start gap-3 cursor-pointer",
+                                        selectedMethods.includes('card')
+                                            ? "border-[#FF6200] bg-[#FF6200]/5"
+                                            : "border-border bg-background hover:bg-muted/40"
+                                    )}
+                                >
+                                    <div className={cn(
+                                        "h-10 w-10 rounded-xl flex items-center justify-center shrink-0",
+                                        selectedMethods.includes('card')
+                                            ? "bg-[#FF6200] text-white"
+                                            : "bg-muted text-muted-foreground"
+                                    )}>
+                                        <CreditCard className="h-5 w-5" />
                                     </div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-sm font-bold text-foreground">Debit / Credit Card</p>
+                                            {selectedMethods.includes('card') && (
+                                                <CheckCircle2 className="h-4 w-4 text-[#FF6200] shrink-0" />
+                                            )}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            Pay securely with your card on HarePay&apos;s page.
+                                        </p>
+                                    </div>
+                                </button>
+                            </div>
+
+                            <Separator />
+
+                            {/* How HarePay Escrow Protects You */}
+                            <div className="space-y-3">
+                                <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                                    How Escrow Protection Works
+                                </h3>
+                                <div className="space-y-3">
+                                    {[
+                                        {
+                                            step: '1',
+                                            title: 'Pay securely through HarePay',
+                                            desc: 'No manual receipt uploads. Payment is verified automatically via webhook and recorded as PAID_HELD.',
+                                        },
+                                        {
+                                            step: '2',
+                                            title: 'Receive & inspect on campus',
+                                            desc: 'Your seller is notified to deliver at Cosmopolitan University while funds stay safely locked.',
+                                        },
+                                        {
+                                            step: '3',
+                                            title: 'Confirm delivery to release payout',
+                                            desc: 'Funds are released to the seller only after you confirm delivery. Disputes freeze payouts for admin review.',
+                                        },
+                                    ].map((item) => (
+                                        <div key={item.step} className="flex items-start gap-3 p-3.5 rounded-2xl bg-zinc-50 dark:bg-white/5 border border-border/70">
+                                            <span className="h-6 w-6 rounded-full bg-[#FF6200]/15 text-[#FF6200] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                                                {item.step}
+                                            </span>
+                                            <div>
+                                                <p className="text-xs font-bold text-foreground">{item.title}</p>
+                                                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                                                    {item.desc}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
-                        </div>
 
+                            {/* Inline Error Banner */}
+                            {checkoutError && (
+                                <div className="p-4 rounded-2xl bg-destructive/10 border border-destructive/30 flex items-start gap-3 text-destructive">
+                                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                                    <div className="text-xs leading-relaxed">
+                                        <p className="font-bold">Could not start HarePay checkout</p>
+                                        <p className="mt-0.5 opacity-90">{checkoutError}</p>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                     </div>
 
-                    {/* Right Column: Order Summary & Place Order */}
+                    {/* Right Column: Order Summary & Pay Button */}
                     <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
                         <div className="bg-card border border-border rounded-3xl p-6 shadow-xl space-y-6">
                             <div>
@@ -398,34 +358,40 @@ export default function CheckoutPage() {
                                     <span className="font-bold text-foreground">₦{total.toLocaleString()}</span>
                                 </div>
                                 <div className="flex justify-between text-muted-foreground">
-                                    <span>Escrow Processing</span>
-                                    <span className="font-bold text-emerald-600 dark:text-emerald-400">Free (0%)</span>
+                                    <span>Escrow Protection</span>
+                                    <span className="font-bold text-emerald-600 dark:text-emerald-400">HarePay Verified</span>
                                 </div>
                                 <div className="flex justify-between items-baseline pt-2 border-t border-border">
-                                    <span className="text-sm font-bold text-foreground">Total To Transfer</span>
+                                    <span className="text-sm font-bold text-foreground">Total Due</span>
                                     <span className="text-3xl font-black text-[#FF6200] font-heading">
                                         ₦{payableTotal.toLocaleString()}
                                     </span>
                                 </div>
                             </div>
 
-                            {/* Submit Button */}
+                            {/* Pay with HarePay Button */}
                             <div className="pt-2">
                                 <Button
                                     type="button"
-                                    onClick={handleConfirmPayment}
-                                    disabled={actionLoading || uploading || !proofUrl || !paymentRef || !agreed}
+                                    onClick={handleHarePayCheckout}
+                                    disabled={actionLoading || payableTotal <= 0}
                                     className="w-full h-14 bg-[#FF6200] hover:bg-[#E55800] text-white rounded-2xl font-black text-sm uppercase tracking-wider transition-all shadow-lg shadow-[#FF6200]/30 active:scale-95 disabled:opacity-50 cursor-pointer"
                                 >
                                     {actionLoading ? (
-                                        <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                                        <>
+                                            <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                                            Opening HarePay...
+                                        </>
                                     ) : (
-                                        <ShieldCheck className="h-5 w-5 mr-2" />
+                                        <>
+                                            <ShieldCheck className="h-5 w-5 mr-2" />
+                                            Pay ₦{payableTotal.toLocaleString()} with HarePay
+                                            <ExternalLink className="h-3.5 w-3.5 ml-2 opacity-80" />
+                                        </>
                                     )}
-                                    Submit Escrow Payment
                                 </Button>
                                 <p className="text-[10px] text-muted-foreground text-center mt-3 leading-relaxed">
-                                    Moderators verify the transfer immediately and notify the student seller to arrange campus delivery.
+                                    You will be redirected to HarePay&apos;s secure checkout page to complete payment.
                                 </p>
                             </div>
                         </div>

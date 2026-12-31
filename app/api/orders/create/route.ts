@@ -1,79 +1,190 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { getAuthenticatedUser } from '@/lib/payment/harepay-auth';
+import { EscrowStage } from '@/lib/escrow/state-machine';
+
+export const dynamic = 'force-dynamic';
+
+const createOrderSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        listingId: z.string().min(1),
+        quantity: z.number().int().positive().max(100),
+      })
+    )
+    .min(1),
+  coinsRedeemed: z.number().nonnegative().optional().default(0),
+  notes: z.string().max(1000).optional(),
+});
 
 export async function POST(request: Request) {
-    try {
-        const body = await request.json();
-        const { userId, items, totalAmount, coinsRedeemed = 0, proofUrl, paymentRef } = body;
-
-        if (!userId || !items || items.length === 0) {
-            return NextResponse.json({ error: 'Missing order details' }, { status: 400 });
-        }
-
-        // Initialize Supabase Admin client
-        const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-            process.env.SUPABASE_SERVICE_ROLE_KEY || 'placeholder'
-        );
-
-        // 1. Create Order
-        const { data: order, error: orderError } = await supabase
-            .from('orders')
-            .insert({
-                buyer_id: userId,
-                amount: totalAmount,
-                status: 'pending_verification', // New status for manual review
-                payment_proof_url: proofUrl,
-                payment_reference: paymentRef,
-                payment_method: 'manual_transfer',
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString()
-            })
-            .select() // Returning the created order
-            .single();
-
-        if (orderError) {
-            console.error('Error creating order:', orderError);
-            return NextResponse.json({ error: 'Failed to create order record' }, { status: 500 });
-        }
-
-        const orderItemsData = items.map((item: any) => ({
-            order_id: order.id,
-            listing_id: item.listingId,
-            quantity: item.quantity,
-            price_at_purchase: item.price
-        }));
-
-        const { error: itemsError } = await supabase
-            .from('order_items')
-            .insert(orderItemsData);
-
-        if (itemsError) {
-            console.error('Error creating order items:', itemsError);
-            return NextResponse.json({ error: 'Failed to add items to order' }, { status: 500 });
-        }
-
-        // Deduct Coins if they were redeemed
-        if (coinsRedeemed > 0) {
-            const { error: coinsError } = await supabase
-                .rpc('subtract_coins', {
-                    user_id: userId,
-                    amount_to_subtract: coinsRedeemed,
-                    trans_type: 'redeem_discount',
-                    trans_desc: `MarketCoins redeemed on order ${order.id}`
-                });
-
-            if (coinsError) {
-                console.error('Error deducting MarketCoins:', coinsError);
-                // We've already created the order, so just log it to avoid blocking checkout, 
-                // but realistically we should run this inside a transaction or catch it natively.
-            }
-        }
-
-        return NextResponse.json({ success: true, orderId: order.id });
-
-    } catch (error: any) {
-        console.error('API Error:', error);
-        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  try {
+    // 1. Authenticate caller via Supabase session cookie
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
+
+    // 2. Validate payload
+    let json: unknown;
+    try {
+      json = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+    }
+
+    const parsed = createOrderSchema.safeParse(json);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid order details', details: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      );
+    }
+
+    const { items, coinsRedeemed, notes } = parsed.data;
+
+    // 3. Look up authoritative listing prices & sellers server-side
+    const listingIds = Array.from(new Set(items.map((i) => i.listingId)));
+    const { data: listings, error: listingsErr } = await supabaseAdmin
+      .from('listings')
+      .select('id, dealer_id, title, price, status')
+      .in('id', listingIds);
+
+    if (listingsErr || !listings || listings.length === 0) {
+      console.error('[orders/create] Failed to fetch listings:', listingsErr);
+      return NextResponse.json({ error: 'One or more listings were not found.' }, { status: 404 });
+    }
+
+    const listingMap = new Map(listings.map((l) => [String(l.id), l]));
+
+    let subtotal = 0;
+    const resolvedItems: Array<{
+      listing_id: string;
+      dealer_id: string;
+      title: string;
+      quantity: number;
+      price_at_purchase: number;
+    }> = [];
+
+    for (const item of items) {
+      const listing = listingMap.get(item.listingId);
+      if (!listing) {
+        return NextResponse.json(
+          { error: `Listing ${item.listingId} not found.` },
+          { status: 404 }
+        );
+      }
+      if (listing.status !== 'active') {
+        return NextResponse.json(
+          { error: `"${listing.title}" is no longer available.` },
+          { status: 400 }
+        );
+      }
+      const unitPrice = Number(listing.price);
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        return NextResponse.json(
+          { error: `Invalid price on listing "${listing.title}".` },
+          { status: 422 }
+        );
+      }
+      subtotal += unitPrice * item.quantity;
+      resolvedItems.push({
+        listing_id: String(listing.id),
+        dealer_id: String(listing.dealer_id),
+        title: String(listing.title),
+        quantity: item.quantity,
+        price_at_purchase: unitPrice,
+      });
+    }
+
+    const safeDiscount = Math.min(Math.max(0, coinsRedeemed), subtotal);
+    const totalAmount = Math.max(0, Number((subtotal - safeDiscount).toFixed(2)));
+    if (totalAmount <= 0) {
+      return NextResponse.json({ error: 'Order total must be greater than 0.' }, { status: 422 });
+    }
+
+    const primaryItem = resolvedItems[0];
+    const now = new Date().toISOString();
+    const orderNotes =
+      notes ??
+      JSON.stringify({
+        items: resolvedItems.map((r) => ({
+          listing_id: r.listing_id,
+          title: r.title,
+          quantity: r.quantity,
+          price: r.price_at_purchase,
+        })),
+        coins_redeemed: safeDiscount,
+      });
+
+    // 4. Create Order in public.orders (matches BACKEND_RESTORE_MASTER + HarePay migration)
+    const { data: order, error: orderError } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        buyer_id: user.id,
+        seller_id: primaryItem.dealer_id,
+        listing_id: primaryItem.listing_id,
+        amount: totalAmount,
+        status: EscrowStage.AWAITING_PAYMENT,
+        payment_provider: 'harepay',
+        harepay_escrow_state: 'AWAITING_PAYMENT',
+        harepay_currency: 'NGN',
+        notes: orderNotes,
+        created_at: now,
+        updated_at: now,
+      })
+      .select('id, amount, status')
+      .single();
+
+    if (orderError || !order) {
+      console.error('[orders/create] Error creating order:', orderError);
+      return NextResponse.json(
+        { error: orderError?.message || 'Failed to create order record' },
+        { status: 500 }
+      );
+    }
+
+    // 5. Optional: record line items if order_items table exists
+    const { error: itemsError } = await supabaseAdmin.from('order_items').insert(
+      resolvedItems.map((r) => ({
+        order_id: order.id,
+        listing_id: r.listing_id,
+        quantity: r.quantity,
+        price_at_purchase: r.price_at_purchase,
+      }))
+    );
+
+    if (itemsError) {
+      console.warn('[orders/create] Non-fatal: order_items insert skipped:', itemsError.message);
+    }
+
+    // 6. Optional: deduct MarketCoins if redeemed
+    if (safeDiscount > 0) {
+      const { error: coinsError } = await supabaseAdmin.rpc('subtract_coins', {
+        user_id: user.id,
+        amount_to_subtract: safeDiscount,
+        trans_type: 'redeem_discount',
+        trans_desc: `MarketCoins redeemed on order ${order.id}`,
+      });
+
+      if (coinsError) {
+        console.warn('[orders/create] Non-fatal: coin deduction skipped:', coinsError.message);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      orderId: order.id,
+      amount: order.amount,
+      status: order.status,
+    });
+  } catch (error) {
+    console.error('[orders/create] API Error:', error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Internal server error' },
+      { status: 500 }
+    );
+  }
 }

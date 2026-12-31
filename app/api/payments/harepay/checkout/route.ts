@@ -60,7 +60,7 @@ export async function POST(req: Request) {
     // 3. Fetch order using service role (after verifying auth)
     const { data: order, error: orderErr } = await supabaseAdmin
       .from('orders')
-      .select('id, status, buyer_id, seller_id, total_amount, amount, agreed_price, harepay_escrow_state')
+      .select('id, status, buyer_id, seller_id, amount, harepay_escrow_state')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -94,16 +94,18 @@ export async function POST(req: Request) {
       );
     }
 
-    const chargeMajor = Number(order.total_amount ?? order.agreed_price ?? order.amount ?? 0);
+    const chargeMajor = Number(order.amount ?? 0);
     if (!Number.isFinite(chargeMajor) || chargeMajor <= 0) {
       return NextResponse.json({ error: 'Invalid order amount' }, { status: 422 });
     }
 
     const amountMinor = Math.round(chargeMajor * 100);
     const normalizedCurrency = currency.toUpperCase();
+    const requestOrigin = req.headers.get('origin');
     const appBaseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
       process.env.NEXT_PUBLIC_CLIENT_URL ||
+      requestOrigin ||
       'http://localhost:3000';
 
     const resolvedSuccessUrl =

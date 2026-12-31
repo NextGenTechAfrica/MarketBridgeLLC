@@ -168,13 +168,12 @@ export class HarePayWebhookHandler {
       harepay_escrow_state: string | null;
       harepay_held_amount_minor: number | null;
       amount: number | null;
-      total_amount: number | null;
     } | null = null;
 
     if (metaOrderId) {
       const { data } = await supabaseAdmin
         .from('orders')
-        .select('id, status, harepay_escrow_state, harepay_held_amount_minor, amount, total_amount')
+        .select('id, status, harepay_escrow_state, harepay_held_amount_minor, amount')
         .eq('id', metaOrderId)
         .maybeSingle();
       order = data;
@@ -183,7 +182,7 @@ export class HarePayWebhookHandler {
     if (!order && checkoutId) {
       const { data } = await supabaseAdmin
         .from('orders')
-        .select('id, status, harepay_escrow_state, harepay_held_amount_minor, amount, total_amount')
+        .select('id, status, harepay_escrow_state, harepay_held_amount_minor, amount')
         .eq('harepay_checkout_session_id', checkoutId)
         .maybeSingle();
       order = data;
@@ -217,7 +216,7 @@ export class HarePayWebhookHandler {
       };
     }
 
-    const fallbackMajor = order.total_amount ?? order.amount ?? 0;
+    const fallbackMajor = order.amount ?? 0;
     const heldAmountMinor = extractAmountMinor(obj) ?? Math.round(fallbackMajor * 100);
     const currency = extractCurrency(obj);
     const now = new Date().toISOString();
