@@ -130,6 +130,7 @@ export class HarePayWebhookHandler {
       case 'refund.rejected':
         return this.handleRefundLifecycle(eventId, eventType, obj);
 
+      case 'payout.paid':
       case 'payout.completed':
       case 'payout.succeeded':
       case 'payout.failed':

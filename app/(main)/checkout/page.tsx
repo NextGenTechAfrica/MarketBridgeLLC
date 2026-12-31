@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
+import { openHarePayPopup } from '@/lib/payment/harepay-popup';
 
 const Separator = ({ className }: { className?: string }) => (
     <div className={cn("h-[1px] w-full bg-border", className)} />
@@ -81,9 +82,18 @@ export default function CheckoutPage() {
                 );
             }
 
-            // 3. Clear cart and redirect straight to HarePay's hosted checkout UI
+            // 3. Clear cart and open HarePay's official popup overlay (falls back to redirect)
             clearCart();
-            window.location.href = sessionData.checkoutUrl;
+            await openHarePayPopup({
+                sessionUrl: sessionData.checkoutUrl,
+                onSuccess: () => {
+                    toast('Payment received! Order is held in HarePay escrow.', 'success');
+                    router.push(`/orders/${orderData.orderId}?payment=success`);
+                },
+                onClose: () => {
+                    setActionLoading(false);
+                },
+            });
         } catch (err: any) {
             const message = err?.message || 'Failed to start HarePay checkout. Please try again.';
             console.error('HarePay checkout error:', err);

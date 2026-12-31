@@ -16,6 +16,7 @@ import {
     CheckCircle2, Info, Flag, Sparkles, Building2, ExternalLink, ArrowRight
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { openHarePayPopup } from '@/lib/payment/harepay-popup';
 import { startConversation } from '@/lib/chat';
 import { ReviewsSection } from '@/components/ReviewsSection';
 import { cn } from '@/lib/utils';
@@ -425,7 +426,16 @@ export default function ListingDetailContent() {
                 throw new Error(sessionData?.error || 'HarePay could not initialize checkout session.');
             }
 
-            window.location.href = sessionData.checkoutUrl;
+            await openHarePayPopup({
+                sessionUrl: sessionData.checkoutUrl,
+                onSuccess: () => {
+                    toast('Payment received! Order is held in HarePay escrow.', 'success');
+                    router.push(`/orders/${orderData.orderId}?payment=success`);
+                },
+                onClose: () => {
+                    setActionLoading(false);
+                },
+            });
         } catch (err: any) {
             console.error('HarePay checkout error:', err);
             toast(err?.message || 'Failed to open HarePay checkout.', 'error');
