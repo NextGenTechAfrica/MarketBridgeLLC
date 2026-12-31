@@ -76,7 +76,7 @@ interface Listing {
     stock?: number;
 }
 
-export default function ListingDetailContent() {
+export default function ListingDetailContent({ initialListing = null }: { initialListing?: Listing | null }) {
     const params = useParams();
     const router = useRouter();
     const { user } = useAuth();
@@ -84,8 +84,8 @@ export default function ListingDetailContent() {
     const { addToCart } = useCart();
     const { isDemoMode } = useSystem();
 
-    const [listing, setListing] = useState<Listing | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [listing, setListing] = useState<Listing | null>(initialListing);
+    const [loading, setLoading] = useState(!initialListing);
     const [error, setError] = useState('');
     const [actionLoading, setActionLoading] = useState(false);
     const [selectedImage, setSelectedImage] = useState(0);
@@ -160,25 +160,36 @@ export default function ListingDetailContent() {
         }
     }, [listing, params?.id]);
 
+    // Fetch listing once per route param — never re-run or flash spinner when auth resolves
     useEffect(() => {
-        if (params?.id) {
+        if (!params?.id) return;
+        const listingId = Array.isArray(params.id) ? params.id[0] : params.id;
+
+        if (!initialListing || initialListing.id !== listingId) {
             fetchListing();
-            const listingId = Array.isArray(params.id) ? params.id[0] : params.id;
-            supabase.rpc('increment_listing_view', { listing_id: listingId }).then(() => null);
-            const unsubListing = subscribeToListing();
-
-            let unsubOffer: (() => void) | undefined;
-            if (user) {
-                fetchActiveOffer();
-                unsubOffer = subscribeToOwnOffers();
-            }
-
-            return () => {
-                if (unsubListing) unsubListing();
-                if (unsubOffer) unsubOffer();
-            };
+        } else {
+            // Hydrated instantly from server — load related listings in background
+            getRelatedListings(initialListing.id).then(res => setRelatedListings(res)).catch(() => null);
         }
-    }, [params?.id, user]);
+
+        // Fire-and-forget view count increment (non-blocking)
+        supabase.rpc('increment_listing_view', { listing_id: listingId }).then(() => null, () => null);
+        const unsubListing = subscribeToListing();
+
+        return () => {
+            if (unsubListing) unsubListing();
+        };
+    }, [params?.id]);
+
+    // Fetch offers separately when user session settles
+    useEffect(() => {
+        if (!params?.id || !user) return;
+        fetchActiveOffer();
+        const unsubOffer = subscribeToOwnOffers();
+        return () => {
+            if (unsubOffer) unsubOffer();
+        };
+    }, [params?.id, user?.id]);
 
     // Fetch seller rating
     useEffect(() => {

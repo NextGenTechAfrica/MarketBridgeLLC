@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, useRef, useCallback, Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import Link from 'next/link';
@@ -74,6 +74,7 @@ function ListingsContent() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [search, setSearch] = useState(searchParams?.get('q') || searchParams?.get('search') || '');
+    const [debouncedSearch, setDebouncedSearch] = useState(search);
     const [campus, setCampus] = useState(initialLocation);
     const [category, setCategory] = useState(searchParams?.get('category') || 'All Categories');
     const [minPrice, setMinPrice] = useState('');
@@ -83,6 +84,17 @@ function ListingsContent() {
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
     const [showMobileFilters, setShowMobileFilters] = useState(false);
     const [suggestions, setSuggestions] = useState<string[]>([]);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const requestIdRef = useRef(0);
+    const hasLoadedRef = useRef(false);
+
+    // Debounce search so typing never flickers the listing grid
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearch(search);
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [search]);
 
     useEffect(() => {
         if (!search || search.trim().length < 2) {
@@ -103,12 +115,6 @@ function ListingsContent() {
     }, [search]);
 
     useEffect(() => {
-        if (!initialLocation && user?.university && !campus) {
-            setCampus(user.university);
-        }
-    }, [user, initialLocation, campus]);
-
-    useEffect(() => {
         const alertMsg = searchParams?.get('alert');
         if (alertMsg === 'invalid_school_email') {
             setTimeout(() => {
@@ -121,43 +127,21 @@ function ListingsContent() {
         }
     }, [searchParams, toast]);
 
-    useEffect(() => {
-        fetchListings();
-
-        // Real-time subscription for active listings
-        const channel = supabase
-            .channel('public:listings')
-            .on(
-                'postgres_changes',
-                {
-                    event: 'INSERT',
-                    schema: 'public',
-                    table: 'listings',
-                    filter: 'status=eq.active'
-                },
-                () => {
-                    fetchListings();
-                }
-            )
-            .subscribe();
-
-        return () => {
-            supabase.removeChannel(channel);
-        };
-    }, [category, condition, campus, search]);
-
-    const fetchListings = async () => {
-        setLoading(true);
+    const fetchListings = useCallback(async (background = false) => {
+        const reqId = ++requestIdRef.current;
+        if (!hasLoadedRef.current && !background) {
+            setLoading(true);
+        } else {
+            setIsRefreshing(true);
+        }
         setError('');
 
         try {
             let resultData: Listing[] = [];
 
-            try { await supabase.rpc('sync_sponsorship_expiry'); } catch { /* non-critical */ }
-
-            if (search && search.trim()) {
+            if (debouncedSearch && debouncedSearch.trim()) {
                 const results = await intelligentSearch({
-                    query: search,
+                    query: debouncedSearch,
                     category: category !== 'All Categories' ? category : undefined,
                     location: campus || undefined,
                     minPrice: minPrice ? parseInt(minPrice) : undefined,
@@ -168,9 +152,9 @@ function ListingsContent() {
                 resultData = results as Listing[];
 
                 if (user?.id) {
-                    await trackSearch({
+                    trackSearch({
                         userId: user.id,
-                        query: search,
+                        query: debouncedSearch,
                         resultsCount: results.length
                     }).catch(() => null);
                 }
@@ -198,7 +182,6 @@ function ListingsContent() {
                     )
                 `;
 
-                // Try query with seller relation
                 try {
                     const { data, error: fetchError } = await buildQuery(
                         supabase.from('listings').select(selectFields)
@@ -221,14 +204,53 @@ function ListingsContent() {
                 }
             }
 
+            // Ignore stale out-of-order responses to stop UI flicker
+            if (reqId !== requestIdRef.current) return;
             setListings(resultData);
+            hasLoadedRef.current = true;
         } catch (err: unknown) {
+            if (reqId !== requestIdRef.current) return;
             console.error('Error fetching listings:', err);
             setError('Failed to load listings. Please try again.');
         } finally {
-            setLoading(false);
+            if (reqId === requestIdRef.current) {
+                setLoading(false);
+                setIsRefreshing(false);
+            }
         }
-    };
+    }, [category, condition, campus, debouncedSearch, minPrice, maxPrice, user?.id]);
+
+    useEffect(() => {
+        fetchListings();
+    }, [fetchListings]);
+
+    // Single stable realtime subscription — updates quietly in the background
+    const fetchListingsRef = useRef(fetchListings);
+    useEffect(() => {
+        fetchListingsRef.current = fetchListings;
+    }, [fetchListings]);
+
+    useEffect(() => {
+        const channel = supabase
+            .channel('marketplace:active-listings')
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'listings',
+                    filter: 'status=eq.active'
+                },
+                () => {
+                    fetchListingsRef.current(true);
+                }
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, []);
 
     const handleSearch = (e: React.FormEvent) => {
         e.preventDefault();
@@ -578,6 +600,8 @@ function ListingsContent() {
                         {/* Listings Cards Grid / List */}
                         {!loading && !error && sortedListings.length > 0 && (
                             <div className={cn(
+                                "transition-opacity duration-200",
+                                isRefreshing && "opacity-70",
                                 viewMode === 'grid'
                                     ? "grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6"
                                     : "flex flex-col gap-4"

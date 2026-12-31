@@ -42,7 +42,9 @@ export default function HomePage() {
     }, [selectedCampus]);
 
     const fetchTrendingListings = async () => {
-        setLoadingTrending(true);
+        if (trendingListings.length === 0) {
+            setLoadingTrending(true);
+        }
         try {
             let query = supabase
                 .from('listings')
@@ -271,7 +273,7 @@ export default function HomePage() {
                 </section>
 
                 {/* ─── 4. HOW IT WORKS ON CAMPUS (Zero-Fraud Escrow Walkthrough) ─── */}
-                <section id="how-it-works" className="w-full bg-zinc-50 dark:bg-[#080D1A] py-16 md:py-24 border-y border-border">
+                <section id="how-it-works" className="w-full bg-zinc-50 dark:bg-[#0F0F0F] py-16 md:py-24 border-y border-border">
                     <div className="max-w-7xl mx-auto px-4 sm:px-6">
                         <div className="text-center max-w-2xl mx-auto mb-14 space-y-3">
                             <span className="text-xs font-black uppercase tracking-wider text-[#FF6200] bg-[#FF6200]/10 px-3 py-1 rounded-full">

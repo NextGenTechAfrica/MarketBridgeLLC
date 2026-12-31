@@ -15,6 +15,68 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 type Step = 'role' | 'buyer-credentials' | 'seller-google';
 type Role = 'buyer' | 'seller';
 
+// Defined at module scope so React never unmounts/remounts the form on state updates
+function LoginAuthShell({ children }: { children: React.ReactNode }) {
+    return (
+        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
+            {/* Left panel — branding */}
+            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
+                <div className="relative z-10">
+                    <Logo variant="sidebar" size="md" />
+                </div>
+                <div className="relative z-10 space-y-6">
+                    <div className="space-y-2">
+                        <h2 className="text-2xl font-bold text-white leading-tight">
+                            Nigeria&apos;s trusted<br />
+                            <span className="text-[#FF6200]">marketplace.</span>
+                        </h2>
+                        <p className="text-white/50 text-sm leading-relaxed">
+                            Buy and sell securely with verified sellers across campuses and communities.
+                        </p>
+                    </div>
+                    <div className="flex flex-col gap-3">
+                        {[
+                            { label: 'Escrow-protected payments' },
+                            { label: 'Verified sellers' },
+                            { label: 'Trusted campus community' },
+                        ].map((item) => (
+                            <div key={item.label} className="flex items-center gap-2.5 text-sm text-white/60">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#FF6200] shrink-0" />
+                                {item.label}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <p className="relative z-10 text-white/20 text-xs">A platform operated by Narvick Technologies</p>
+            </div>
+
+            {/* Right panel — form */}
+            <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10 overflow-y-auto relative">
+                <div className="absolute top-5 left-5 z-20">
+                    <Link
+                        href="/"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-white/10"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        Back
+                    </Link>
+                </div>
+                <div className="absolute top-5 right-5 z-20">
+                    <ThemeToggle />
+                </div>
+                <div className="w-full max-w-[420px]">
+                    {/* Mobile logo */}
+                    <div className="lg:hidden mb-8 flex justify-center">
+                        <Logo size="lg" />
+                    </div>
+                    {children}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function LoginContent() {
     const supabase = createClient();
     const { signInWithGoogle, refreshUser, user, sessionUser, loading } = useAuth();
@@ -154,70 +216,10 @@ function LoginContent() {
         return <div className="min-h-screen bg-[#09090B] flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-[#FF6200]" /></div>;
     }
 
-    // ─── Shared layout wrapper ────────────────────────────────────────────────
-    const AuthShell = ({ children }: { children: React.ReactNode }) => (
-        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
-            {/* Left panel — branding */}
-            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
-                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
-                <div className="relative z-10">
-                    <Logo variant="sidebar" size="md" />
-                </div>
-                <div className="relative z-10 space-y-6">
-                    <div className="space-y-2">
-                        <h2 className="text-2xl font-bold text-white leading-tight">
-                            Nigeria's trusted<br />
-                            <span className="text-[#FF6200]">marketplace.</span>
-                        </h2>
-                        <p className="text-white/50 text-sm leading-relaxed">
-                            Buy and sell securely with verified sellers across campuses and communities.
-                        </p>
-                    </div>
-                    <div className="flex flex-col gap-3">
-                        {[
-                            { label: 'Escrow-protected payments' },
-                            { label: 'Verified sellers' },
-                            { label: 'Trusted campus community' },
-                        ].map((item) => (
-                            <div key={item.label} className="flex items-center gap-2.5 text-sm text-white/60">
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#FF6200] shrink-0" />
-                                {item.label}
-                            </div>
-                        ))}
-                    </div>
-                </div>
-                <p className="relative z-10 text-white/20 text-xs">A platform operated by Narvick Technologies</p>
-            </div>
-
-            {/* Right panel — form */}
-            <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10 overflow-y-auto relative">
-                <div className="absolute top-5 left-5 z-20">
-                    <Link
-                        href="/"
-                        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-white/10"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        Back
-                    </Link>
-                </div>
-                <div className="absolute top-5 right-5 z-20">
-                    <ThemeToggle />
-                </div>
-                <div className="w-full max-w-[420px]">
-                    {/* Mobile logo */}
-                    <div className="lg:hidden mb-8 flex justify-center">
-                        <Logo size="lg" />
-                    </div>
-                    {children}
-                </div>
-            </div>
-        </div>
-    );
-
     // ─── STEP 1: Role Selector ────────────────────────────────────────────────
     if (currentStep === 'role') {
         return (
-            <AuthShell>
+            <LoginAuthShell>
                 <div className="space-y-6">
                     <div className="space-y-1">
                         <h1 className="text-2xl font-bold text-foreground">Welcome back</h1>
@@ -320,14 +322,14 @@ function LoginContent() {
                         <Link href="/signup" className="text-[#FF6200] font-semibold hover:underline">Create one free</Link>
                     </p>
                 </div>
-            </AuthShell>
+            </LoginAuthShell>
         );
     }
 
     // ─── STEP 2b: Seller Google-Only (direct deep-link) ───────────────────────
     if (currentStep === 'seller-google') {
         return (
-            <AuthShell>
+            <LoginAuthShell>
                 <div className="space-y-6">
                     <button
                         type="button"
@@ -366,13 +368,13 @@ function LoginContent() {
                         <Link href="/signup?role=seller" className="text-[#FF6200] font-semibold hover:underline">Sign Up as Seller</Link>
                     </p>
                 </div>
-            </AuthShell>
+            </LoginAuthShell>
         );
     }
 
     // ─── STEP 2a: Buyer Email/Password Form ───────────────────────────────────
     return (
-        <AuthShell>
+        <LoginAuthShell>
             <div className="space-y-6">
                 <button
                     type="button"
@@ -485,7 +487,7 @@ function LoginContent() {
                     <Link href="/signup" className="text-[#FF6200] font-semibold hover:underline">Create one free</Link>
                 </p>
             </div>
-        </AuthShell>
+        </LoginAuthShell>
     );
 }
 

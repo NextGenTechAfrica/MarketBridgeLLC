@@ -20,11 +20,79 @@ type Role = 'student_buyer' | 'student_seller';
 // ─── Preserved exactly from original ─────────────────────────────────────────
 const UNIVERSITIES = [
     'Cosmopolitan University',
+    'Other',
 ];
 
 const APPROVED_UNIVERSITIES = [
     { name: 'Cosmopolitan University', domain: 'cosmopolitan.edu.ng' },
 ];
+
+// Defined at module scope so React never unmounts/remounts the form on state updates
+function SignupAuthShell({ children, title, subtitle }: { children: React.ReactNode; title?: string; subtitle?: string }) {
+    return (
+        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
+            {/* Left branding panel */}
+            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
+                <div className="relative z-10">
+                    <Logo variant="sidebar" size="md" />
+                </div>
+                <div className="relative z-10 space-y-6">
+                    <div className="space-y-2">
+                        <h2 className="text-2xl font-bold text-white leading-tight">
+                            Join Nigeria&apos;s trusted<br />
+                            <span className="text-[#FF6200]">marketplace.</span>
+                        </h2>
+                        <p className="text-white/50 text-sm leading-relaxed">
+                            Whether you&apos;re buying or selling, MarketBridge connects you with a trusted community.
+                        </p>
+                    </div>
+                    <div className="flex flex-col gap-3">
+                        {[
+                            { label: 'Free to create an account' },
+                            { label: 'Escrow-protected payments' },
+                            { label: 'Verified seller community' },
+                        ].map((item) => (
+                            <div key={item.label} className="flex items-center gap-2.5 text-sm text-white/60">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#FF6200] shrink-0" />
+                                {item.label}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <p className="relative z-10 text-white/20 text-xs">A platform operated by Narvick Technologies</p>
+            </div>
+
+            {/* Right form panel */}
+            <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10 overflow-y-auto relative">
+                <div className="absolute top-5 left-5 z-20">
+                    <Link
+                        href="/"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-white/10"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        Back
+                    </Link>
+                </div>
+                <div className="absolute top-5 right-5 z-20">
+                    <ThemeToggle />
+                </div>
+                <div className="w-full max-w-[440px] py-8">
+                    <div className="lg:hidden mb-8 flex justify-center">
+                        <Logo size="lg" />
+                    </div>
+                    {title && (
+                        <div className="mb-6 space-y-1">
+                            <h1 className="text-2xl font-bold text-foreground">{title}</h1>
+                            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+                        </div>
+                    )}
+                    {children}
+                </div>
+            </div>
+        </div>
+    );
+}
 
 function SignupContent() {
     const supabase = createClient();
@@ -44,7 +112,7 @@ function SignupContent() {
 
     const [formData, setFormData] = useState({
         fullName: '', email: '', password: '', passwordConfirm: '',
-        university: 'Cosmopolitan University', otherUniversity: '',
+        university: '', otherUniversity: '',
         terms: false
     });
 
@@ -164,7 +232,7 @@ function SignupContent() {
                     data: {
                         full_name: formData.fullName.trim(),
                         role: 'buyer',
-                        university: finalUniversity || 'Cosmopolitan University',
+                        university: finalUniversity,
                     },
                     emailRedirectTo: `${window.location.origin}/auth/callback?role=buyer`,
                 },
@@ -188,7 +256,7 @@ function SignupContent() {
                         email: normalizedEmail,
                         display_name: formData.fullName.trim(),
                         role: 'buyer',
-                        university: finalUniversity || 'Cosmopolitan University',
+                        university: finalUniversity,
                     }, { onConflict: 'id' });
                     if (upsertError) {
                         console.warn('Non-fatal signup profile sync warning:', upsertError.message);
@@ -207,75 +275,10 @@ function SignupContent() {
         finally { setIsLoading(false); }
     };
 
-    // ─── Shared layout wrapper ────────────────────────────────────────────────
-    const AuthShell = ({ children, title, subtitle }: { children: React.ReactNode; title?: string; subtitle?: string }) => (
-        <div className="min-h-screen flex bg-[#F7F7F7] dark:bg-[#0A0A0A]">
-            {/* Left branding panel */}
-            <div className="hidden lg:flex flex-col justify-between w-[420px] shrink-0 bg-[#09090B] p-10 relative overflow-hidden">
-                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_hsla(23,100%,50%,0.12)_0%,_transparent_60%)] pointer-events-none" />
-                <div className="relative z-10">
-                    <Logo variant="sidebar" size="md" />
-                </div>
-                <div className="relative z-10 space-y-6">
-                    <div className="space-y-2">
-                        <h2 className="text-2xl font-bold text-white leading-tight">
-                            Join Nigeria's trusted<br />
-                            <span className="text-[#FF6200]">marketplace.</span>
-                        </h2>
-                        <p className="text-white/50 text-sm leading-relaxed">
-                            Whether you're buying or selling, MarketBridge connects you with a trusted community.
-                        </p>
-                    </div>
-                    <div className="flex flex-col gap-3">
-                        {[
-                            { label: 'Free to create an account' },
-                            { label: 'Escrow-protected payments' },
-                            { label: 'Verified seller community' },
-                        ].map((item) => (
-                            <div key={item.label} className="flex items-center gap-2.5 text-sm text-white/60">
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#FF6200] shrink-0" />
-                                {item.label}
-                            </div>
-                        ))}
-                    </div>
-                </div>
-                <p className="relative z-10 text-white/20 text-xs">A platform operated by Narvick Technologies</p>
-            </div>
-
-            {/* Right form panel */}
-            <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10 overflow-y-auto relative">
-                <div className="absolute top-5 left-5 z-20">
-                    <Link
-                        href="/"
-                        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-white/10"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        Back
-                    </Link>
-                </div>
-                <div className="absolute top-5 right-5 z-20">
-                    <ThemeToggle />
-                </div>
-                <div className="w-full max-w-[440px] py-8">
-                    <div className="lg:hidden mb-8 flex justify-center">
-                        <Logo size="lg" />
-                    </div>
-                    {title && (
-                        <div className="mb-6 space-y-1">
-                            <h1 className="text-2xl font-bold text-foreground">{title}</h1>
-                            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-                        </div>
-                    )}
-                    {children}
-                </div>
-            </div>
-        </div>
-    );
-
     // ─── STEP 1: Role Selection ───────────────────────────────────────────────
     if (currentStep === 'role') {
         return (
-            <AuthShell title="Create your account" subtitle="Join MarketBridge — it's free">
+            <SignupAuthShell title="Create your account" subtitle="Join MarketBridge — it's free">
                 <div className="space-y-5">
                     {/* Error from callback redirect */}
                     {sellerError && (
@@ -394,14 +397,14 @@ function SignupContent() {
                         <Link href="/login" className="text-[#FF6200] font-semibold hover:underline">Sign In</Link>
                     </p>
                 </div>
-            </AuthShell>
+            </SignupAuthShell>
         );
     }
 
     // ─── Seller error state (preserved from original) ─────────────────────────
     if (sellerError) {
         return (
-            <AuthShell>
+            <SignupAuthShell>
                 <div className="space-y-6">
                     <div className="flex justify-center">
                         <div className="h-16 w-16 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 flex items-center justify-center">
@@ -432,13 +435,13 @@ function SignupContent() {
                         </p>
                     </div>
                 </div>
-            </AuthShell>
+            </SignupAuthShell>
         );
     }
 
     // ─── STEP 2a: Buyer Email Registration Form ───────────────────────────────
     return (
-        <AuthShell title="Create your account" subtitle="Fill in your details to get started">
+        <SignupAuthShell title="Create your account" subtitle="Fill in your details to get started">
             <form onSubmit={handleSignup} className="space-y-4">
                 {/* Full Name */}
                 <div className="space-y-1.5">
@@ -483,10 +486,14 @@ function SignupContent() {
                             name="university"
                             value={formData.university}
                             onChange={handleChange}
-                            className="w-full h-11 pl-10 pr-4 bg-white dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 transition-all appearance-none"
+                            className="w-full h-11 pl-10 pr-4 bg-white dark:bg-[#141414] border border-zinc-200 dark:border-white/10 rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#FF6200]/30 focus:border-[#FF6200]/50 cursor-pointer"
                         >
-                            <option value="">Not a student / Skip</option>
-                            {UNIVERSITIES.map(u => <option key={u} value={u}>{u}</option>)}
+                            <option value="" className="bg-white dark:bg-[#141414] text-foreground">Not a student / Any location</option>
+                            {UNIVERSITIES.map(u => (
+                                <option key={u} value={u} className="bg-white dark:bg-[#141414] text-foreground">
+                                    {u === 'Other' ? 'Other university' : u}
+                                </option>
+                            ))}
                         </select>
                     </div>
                 </div>
@@ -585,7 +592,7 @@ function SignupContent() {
                 Already have an account?{' '}
                 <Link href="/login" className="text-[#FF6200] font-semibold hover:underline">Sign In</Link>
             </p>
-        </AuthShell>
+        </SignupAuthShell>
     );
 }
 
