@@ -50,16 +50,35 @@ function VerifyEmailContent() {
     const handleCheckVerification = async () => {
         setVerifying(true);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user?.email_confirmed_at) {
-                await refreshUser();
-                // We don't have role stored safely locally, but they'll be redirected by middleware or we can just push to marketplace
-                router.push('/marketplace');
+            // Fetch live user state from Supabase Auth (getSession() only reads stale local cache)
+            const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+
+            if (userError || !authUser) {
+                // No session in this browser (e.g. user verified on their phone while waiting on laptop)
+                toast('If you already clicked the email link on another device, please sign in to continue.', 'info');
+                router.push(email ? `/login?email=${encodeURIComponent(email)}` : '/login');
+                return;
+            }
+
+            if (authUser.email_confirmed_at) {
+                // Best-effort sync to public.users so the DB column matches Auth
+                try {
+                    await supabase
+                        .from('users')
+                        .update({ email_verified: true, is_verified: true })
+                        .eq('id', authUser.id);
+                } catch { /* non-fatal */ }
+
+                await supabase.auth.refreshSession().catch(() => null);
+                await refreshUser(authUser.id);
+                toast('Email verified! Welcome to MarketBridge.', 'success');
+                router.replace('/marketplace');
             } else {
-                toast('Your email has not been verified yet. Please check your inbox.', 'error');
+                toast('Your email has not been verified yet. Please click the link in your inbox.', 'error');
             }
         } catch (error) {
-            console.error(error);
+            console.error('Verification check failed:', error);
+            toast('Could not check verification status. Please try signing in.', 'error');
         } finally {
             setVerifying(false);
         }

@@ -23,13 +23,14 @@ export default function MainLayout({
 
     useEffect(() => {
         if (!loading && user) {
-            // Social login users (Google/Facebook) are considered pre-verified or will be updated by the callback upsert.
-            // Only redirect manual email signups to the verify-email page.
-            const isSocialLogin = sessionUser?.app_metadata?.provider !== 'email';
-            
-    // Allow temporary sellers to bypass email verification gate
+            // Social login users (Google/Facebook) are pre-verified.
+            const isSocialLogin = sessionUser?.app_metadata?.provider && sessionUser.app_metadata.provider !== 'email';
+            // Trust Supabase Auth's authoritative email_confirmed_at as well as public.users.email_verified
+            // to prevent an infinite redirect loop between /marketplace and /verify-email.
+            const isEmailConfirmed = Boolean(user.email_verified || sessionUser?.email_confirmed_at);
             const isTemp = (user as any).is_temporary_seller === true;
-            if (['student_buyer', 'student_seller', 'buyer', 'seller'].includes(user.role) && !user.email_verified && !isSocialLogin && !isTemp) {
+
+            if (['student_buyer', 'student_seller', 'buyer', 'seller'].includes(user.role) && !isEmailConfirmed && !isSocialLogin && !isTemp) {
                 router.push('/verify-email');
             }
         }

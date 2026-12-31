@@ -50,7 +50,7 @@ export async function GET(request: Request) {
     const tokenHash = searchParams.get('token_hash')
     const typePostAuth = searchParams.get('type') // 'portal' or email OTP type ('email', 'signup', etc.)
     const roleIntent = searchParams.get('role')
-    const nextPath = searchParams.get('next') || '/'
+    const nextPath = searchParams.get('next') || (tokenHash ? '/marketplace' : '/')
     const authError = searchParams.get('error')
     const error_description = searchParams.get('error_description')
 
@@ -185,15 +185,22 @@ export async function GET(request: Request) {
                         errorUrl.searchParams.set('error', `Profile creation failed: ${insertErr.message}`);
                         return NextResponse.redirect(errorUrl);
                     }
-                } else if (userRecord.role !== finalRole) {
-                    console.log(`Updating role for ${userEmail} from ${userRecord.role} to ${finalRole}`);
-                    // Map to DB-compatible role
-                    const dbRole = finalRole === 'student_seller' ? 'seller' : 
-                                  finalRole === 'student_buyer' ? 'buyer' : finalRole;
-                    const { error: updateErr } = await supabaseAdmin.from('users').update({ role: dbRole }).eq('id', data.user.id);
+                } else {
+                    const updates: Record<string, unknown> = {
+                        updated_at: new Date().toISOString(),
+                    };
+                    if (data.user.email_confirmed_at) {
+                        updates.email_verified = true;
+                        updates.is_verified = true;
+                    }
+                    if (userRecord.role !== finalRole) {
+                        console.log(`Updating role for ${userEmail} from ${userRecord.role} to ${finalRole}`);
+                        updates.role = finalRole === 'student_seller' ? 'seller' :
+                                       finalRole === 'student_buyer' ? 'buyer' : finalRole;
+                    }
+                    const { error: updateErr } = await supabaseAdmin.from('users').update(updates).eq('id', data.user.id);
                     if (updateErr) {
-                        console.error('Failed to update user role:', updateErr);
-                        throw new Error(`Role update failed: ${updateErr.message}`);
+                        console.error('Failed to update user record:', updateErr);
                     }
                 }
 
