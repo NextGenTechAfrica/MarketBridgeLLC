@@ -1,7 +1,6 @@
-import { createClient } from '@/lib/supabase/server'
+import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { cookies } from 'next/headers'
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
 // ─── Role Mapping & Constants ───────────────────────────────────────────────
 const ADMIN_ROLES = ['ceo', 'operations_admin', 'marketing_admin', 'systems_admin', 'it_support', 'technical_admin', 'admin'];
@@ -43,7 +42,7 @@ async function logAudit(email: string, action: string, details: any) {
     }
 }
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const host = request.headers.get('host') || '';
     const code = searchParams.get('code')
@@ -55,48 +54,76 @@ export async function GET(request: Request) {
     const error_description = searchParams.get('error_description')
 
     const isProduction = host.endsWith('marketbridge.com.ng');
-    const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1');
+    const canonicalHost = isProduction && !host.startsWith('hq.') ? 'www.marketbridge.com.ng' : host;
+
+    // Collect cookies written by Supabase Auth so they are explicitly attached to redirects
+    const pendingCookies: Array<{ name: string; value: string; options: CookieOptions }> = [];
+    const withCookies = (res: NextResponse) => {
+        pendingCookies.forEach(({ name, value, options }) => {
+            res.cookies.set(name, value, options);
+        });
+        return res;
+    };
 
     // Handle explicit errors from OAuth provider
     if (authError) {
-        return NextResponse.redirect(new URL(`/login?error=${authError}&message=${encodeURIComponent(error_description || '')}`, request.url));
+        const errUrl = new URL(`/login?error=${authError}&message=${encodeURIComponent(error_description || '')}`, request.url);
+        if (isProduction) errUrl.hostname = canonicalHost;
+        return NextResponse.redirect(errUrl);
     }
 
     if (!code && !tokenHash) {
-        return NextResponse.redirect(new URL('/login?error=missing_code', request.url));
+        const errUrl = new URL('/login?error=missing_code', request.url);
+        if (isProduction) errUrl.hostname = canonicalHost;
+        return NextResponse.redirect(errUrl);
     }
 
     try {
         console.log(`Auth Callback Initiated. Code present: ${!!code}, TokenHash present: ${!!tokenHash}, Role Intent: ${roleIntent}, Next: ${nextPath}`);
-            const supabase = await createClient();
-            let data: { user: any } | null = null;
-            let error: any = null;
-
-            if (tokenHash) {
-                // Cross-device email verification (does not require PKCE verifier cookie)
-                const otpType = (typePostAuth === 'signup' || typePostAuth === 'recovery' || typePostAuth === 'invite' || typePostAuth === 'email_change' || typePostAuth === 'magiclink')
-                    ? typePostAuth
-                    : 'email';
-                console.log(`Verifying email OTP token_hash with type=${otpType}...`);
-                const res = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: otpType });
-                data = res.data;
-                error = res.error;
-            } else if (code) {
-                console.log('Exchanging code for session...');
-                const res = await supabase.auth.exchangeCodeForSession(code);
-                data = res.data;
-                error = res.error;
+        const supabase = createServerClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dummy.supabase.co',
+            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'dummy_anon_key',
+            {
+                cookies: {
+                    getAll() {
+                        return request.cookies.getAll();
+                    },
+                    setAll(cookiesToSet) {
+                        cookiesToSet.forEach(({ name, value, options }) => {
+                            pendingCookies.push({ name, value, options });
+                        });
+                    },
+                },
             }
+        );
 
-            if (error) {
-                console.error('Auth callback verification error:', error);
-                throw new Error(`Auth Error: ${error.message}`);
-            }
+        let data: { user: any } | null = null;
+        let error: any = null;
 
-            if (data?.user) {
-                const userEmail = data.user.email?.toLowerCase() || '';
-                const cookieStore = cookies();
-                console.log(`Session established for user: ${userEmail} (${data.user.id})`);
+        if (tokenHash) {
+            // Cross-device email verification (does not require PKCE verifier cookie)
+            const otpType = (typePostAuth === 'signup' || typePostAuth === 'recovery' || typePostAuth === 'invite' || typePostAuth === 'email_change' || typePostAuth === 'magiclink')
+                ? typePostAuth
+                : 'email';
+            console.log(`Verifying email OTP token_hash with type=${otpType}...`);
+            const res = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: otpType });
+            data = res.data;
+            error = res.error;
+        } else if (code) {
+            console.log('Exchanging code for session...');
+            const res = await supabase.auth.exchangeCodeForSession(code);
+            data = res.data;
+            error = res.error;
+        }
+
+        if (error) {
+            console.error('Auth callback verification error:', error);
+            throw new Error(`Auth Error: ${error.message}`);
+        }
+
+        if (data?.user) {
+            const userEmail = data.user.email?.toLowerCase() || '';
+            console.log(`Session established for user: ${userEmail} (${data.user.id})`);
 
                 // ── 1. Fetch User from users table (role is now directly on users) ──
                 let { data: userRecord, error: userErr } = await supabaseAdmin
@@ -232,7 +259,7 @@ export async function GET(request: Request) {
                     const redirectUrl = new URL(dest, request.url);
                     if (isProduction) redirectUrl.hostname = 'hq.marketbridge.com.ng';
 
-                    const response = NextResponse.redirect(redirectUrl);
+                    const response = withCookies(NextResponse.redirect(redirectUrl));
                     
                     // Set Portal-Specific Session Cookie (Strictly Scoped)
                     const payload = btoa(JSON.stringify({ uid: data.user.id, role: finalRole, ts: Date.now() }));
@@ -285,7 +312,7 @@ export async function GET(request: Request) {
                 }
 
                 const redirectUrl = new URL(nextPath, request.url);
-                if (isProduction) redirectUrl.hostname = 'marketbridge.com.ng';
+                if (isProduction) redirectUrl.hostname = canonicalHost;
 
                 // Check if user has completed profile (Section 4.1 Step 3.6)
                 const { data: profileCheck } = await supabaseAdmin
@@ -296,8 +323,8 @@ export async function GET(request: Request) {
 
                 if (finalRole === 'seller' && !profileCheck?.onboarding_complete) {
                     const completeProfileUrl = new URL(`/seller-onboarding`, request.url);
-                    if (isProduction) completeProfileUrl.hostname = 'marketbridge.com.ng';
-                    return NextResponse.redirect(completeProfileUrl);
+                    if (isProduction) completeProfileUrl.hostname = canonicalHost;
+                    return withCookies(NextResponse.redirect(completeProfileUrl));
                 }
 
                 // Redirect based on role
@@ -313,7 +340,7 @@ export async function GET(request: Request) {
                 }
 
                 console.log(`Auth Callback Result: Routing ${userEmail} to ${redirectUrl.toString()}`);
-                return NextResponse.redirect(redirectUrl);
+                return withCookies(NextResponse.redirect(redirectUrl));
             } else {
                  console.log(`No user returned in exchangeCodeForSession result.`);
                  throw new Error('User data missing after code exchange.');
@@ -321,8 +348,8 @@ export async function GET(request: Request) {
     } catch (err: any) {
         console.error('Critical Error in Auth Callback:', err);
         const errorUrl = new URL('/signup', request.url);
-        if (isProduction) errorUrl.hostname = 'marketbridge.com.ng';
+        if (isProduction) errorUrl.hostname = canonicalHost;
         errorUrl.searchParams.set('error', `Authentication failed: ${err.message || 'Unknown server error'}. Please try again.`);
-        return NextResponse.redirect(errorUrl);
+        return withCookies(NextResponse.redirect(errorUrl));
     }
 }

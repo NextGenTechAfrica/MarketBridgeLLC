@@ -151,10 +151,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         const isWebView = /wv|WebView|Android.*Version\/[0-9]\.[0-9]|Line|Instagram|FBAV/i.test(navigator.userAgent);
 
+        const canonicalOrigin =
+            typeof window !== 'undefined' && window.location.hostname === 'marketbridge.com.ng'
+                ? 'https://www.marketbridge.com.ng'
+                : window.location.origin;
+        const resolvedRedirect = redirectTo
+            ? redirectTo.replace('https://marketbridge.com.ng/', 'https://www.marketbridge.com.ng/')
+            : `${canonicalOrigin}/auth/callback`;
+
         const { data, error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: redirectTo || `${window.location.origin}/auth/callback`,
+                redirectTo: resolvedRedirect,
                 queryParams: {
                     access_type: 'offline',
                     prompt: 'select_account',
