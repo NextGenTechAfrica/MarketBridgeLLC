@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 const PROMOTION_COST = 500; // 500 MarketCoins to promote a listing
 
@@ -51,16 +52,22 @@ export async function POST(req: Request) {
             }, { status: 400 });
         }
 
-        // 3. Perform atomic update (Subtract coins & Promote listing)
-        // We use the subtract_coins RPC function we created earlier
-        const { error: promoError } = await supabase.rpc('subtract_coins', {
+        // 3. Perform atomic update using service_role AFTER strict auth + ownership checks
+        //    (subtract_coins execute permission is revoked from authenticated clients)
+        const { error: promoError } = await supabaseAdmin.rpc('subtract_coins', {
             user_id: user.id,
             amount_to_subtract: PROMOTION_COST,
             trans_type: 'promotion',
             trans_desc: `Sponsorship for listing: ${listing.title}`
         });
 
-        if (promoError) throw promoError;
+        if (promoError) {
+            const msg = promoError.message || '';
+            if (/insufficient/i.test(msg)) {
+                return NextResponse.json({ error: msg }, { status: 400 });
+            }
+            throw promoError;
+        }
 
         // 4. Mark listing as sponsored
         const { error: updateError } = await supabase
