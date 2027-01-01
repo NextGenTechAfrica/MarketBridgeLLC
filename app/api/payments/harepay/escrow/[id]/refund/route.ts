@@ -25,7 +25,6 @@ const refundSchema = z.object({
   /** Optional partial refund amount in minor units (e.g. kobo). Defaults to remaining held balance. */
   amountMinor: z.number().int().positive().optional(),
   reason: z.string().min(3).max(500),
-  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 export async function POST(
@@ -61,7 +60,7 @@ export async function POST(
       );
     }
 
-    const { amountMinor, reason, idempotencyKey } = parsed.data;
+    const { amountMinor, reason } = parsed.data;
 
     const { data: order, error: orderErr } = await supabaseAdmin
       .from('orders')
@@ -109,19 +108,20 @@ export async function POST(
 
     const currency = (order.harepay_currency || 'NGN').toUpperCase();
     const isPartial = refundAmountMinor < remainingMinor;
-    const idemKey =
-      idempotencyKey ??
-      harePayClient.generateIdempotencyKey(
-        'refund',
-        `${orderId}-${Number(order.harepay_refunded_amount_minor ?? 0)}-${refundAmountMinor}`
-      );
+    const idemKey = harePayClient.generateIdempotencyKey(
+      'refund',
+      `${orderId}-${Number(order.harepay_refunded_amount_minor ?? 0)}-${refundAmountMinor}`
+    );
 
     // Call HarePay POST /v1/payment_intents/{id}/refund (expects 202 Accepted)
     const { data: refund, status: httpStatus, idempotentReplayed } =
       await harePayClient.refundPaymentIntent(
         order.harepay_payment_intent_id,
         {
-          amount: refundAmountMinor,
+          amount: {
+            amount: refundAmountMinor,
+            currency,
+          },
           reason,
         },
         idemKey

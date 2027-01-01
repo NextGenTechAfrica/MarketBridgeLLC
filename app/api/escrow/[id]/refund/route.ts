@@ -13,7 +13,6 @@ import { EscrowStage } from '@/lib/escrow/state-machine';
 interface RefundRequestBody {
   reason: string;
   amountMinor?: number;
-  idempotencyKey?: string;
 }
 
 const VALID_REFUND_STATES: string[] = [
@@ -50,7 +49,7 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
 
-    const { reason, amountMinor, idempotencyKey } = body;
+    const { reason, amountMinor } = body;
     if (!reason) {
       return NextResponse.json({ error: 'reason is required' }, { status: 400 });
     }
@@ -120,19 +119,20 @@ export async function POST(
 
     const currency = (typedOrder.harepay_currency || 'NGN').toUpperCase();
     const isPartial = refundAmountMinor < remainingMinor;
-    const idemKey =
-      idempotencyKey ??
-      harePayClient.generateIdempotencyKey(
-        'refund',
-        `${orderId}-${Number(typedOrder.harepay_refunded_amount_minor ?? 0)}-${refundAmountMinor}`
-      );
+    const idemKey = harePayClient.generateIdempotencyKey(
+      'refund',
+      `${orderId}-${Number(typedOrder.harepay_refunded_amount_minor ?? 0)}-${refundAmountMinor}`
+    );
 
     // Execute HarePay refund (returns 202 Accepted with status: "pending")
     const { data: refund, status: httpStatus, idempotentReplayed } =
       await harePayClient.refundPaymentIntent(
         typedOrder.harepay_payment_intent_id,
         {
-          amount: refundAmountMinor,
+          amount: {
+            amount: refundAmountMinor,
+            currency,
+          },
           reason: `Refund for order #${orderId}: ${reason}`,
         },
         idemKey

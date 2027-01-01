@@ -82,14 +82,13 @@ export interface CreatePayoutParams {
   amount: HarePayMoney;
   rail: 'bank' | 'crypto';
   destination: HarePayPayoutDestination;
-  /** Optional metadata — unverified whether HarePay persists arbitrary metadata on payouts. */
-  metadata?: Record<string, string | number | boolean | null>;
-  description?: string;
+  reference?: string;
 }
 
 export interface HarePayPayoutResponse {
   id?: string;
-  status?: string;
+  /** HarePay OpenAPI enum: scheduled | processing | paid | failed | returned */
+  status?: 'scheduled' | 'processing' | 'paid' | 'failed' | 'returned' | string;
   amount?: HarePayMoney | number;
   rail?: string;
   reference?: string;
@@ -97,11 +96,10 @@ export interface HarePayPayoutResponse {
 }
 
 export interface CreateRefundParams {
-  /** Partial or full refund amount in minor units (if omitted, full refund — unverified default). */
-  amount?: number;
-  currency?: string;
+  /** Partial or full refund amount object ({ amount: minor units, currency: ISO 4217 }). */
+  amount?: HarePayMoney;
+  reference?: string;
   reason?: string;
-  metadata?: Record<string, string | number | boolean | null>;
 }
 
 export interface HarePayRefundResponse {

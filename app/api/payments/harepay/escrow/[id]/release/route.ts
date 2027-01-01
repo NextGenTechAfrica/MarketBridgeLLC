@@ -27,7 +27,6 @@ const releaseSchema = z.object({
   /** Optional partial release amount in minor units (e.g. kobo). Defaults to remaining held balance. */
   amountMinor: z.number().int().positive().optional(),
   reason: z.string().min(2).max(500).optional(),
-  idempotencyKey: z.string().min(1).max(128).optional(),
   /** Optional destination override (admin only). Defaults to seller's stored bank details. */
   destination: z
     .object({
@@ -67,7 +66,7 @@ export async function POST(
       );
     }
 
-    const { amountMinor, reason, idempotencyKey, destination } = parsed.data;
+    const { amountMinor, reason, destination } = parsed.data;
 
     const { data: order, error: orderErr } = await supabaseAdmin
       .from('orders')
@@ -171,12 +170,10 @@ export async function POST(
 
     const currency = (order.harepay_currency || 'NGN').toUpperCase();
     const isPartial = releaseAmountMinor < remainingMinor;
-    const idemKey =
-      idempotencyKey ??
-      harePayClient.generateIdempotencyKey(
-        'release',
-        `${orderId}-${Number(order.harepay_released_amount_minor ?? 0)}-${releaseAmountMinor}`
-      );
+    const idemKey = harePayClient.generateIdempotencyKey(
+      'release',
+      `${orderId}-${Number(order.harepay_released_amount_minor ?? 0)}-${releaseAmountMinor}`
+    );
 
     // Initiate HarePay payout (POST /v1/payouts)
     const { data: payout, status: httpStatus, idempotentReplayed } =
@@ -224,7 +221,7 @@ export async function POST(
       currency,
       idempotency_key: idemKey,
       provider_ref: typeof payout?.id === 'string' ? payout.id : payout?.reference ?? null,
-      status: payout?.status === 'completed' || payout?.status === 'succeeded' ? 'completed' : 'pending',
+      status: payout?.status === 'paid' ? 'completed' : payout?.status === 'failed' || payout?.status === 'returned' ? 'failed' : 'pending',
       reason: reason ?? (isPartial ? 'Admin partial release' : 'Full escrow release'),
       metadata: {
         harepay_http_status: httpStatus,

@@ -10,7 +10,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { harePayClient, HarePayError } from '@/lib/payment/harepay';
-import { getAuthenticatedUser } from '@/lib/payment/harepay-auth';
+import { getAuthenticatedUser, resolveTrustedRedirectUrl } from '@/lib/payment/harepay-auth';
 import { EscrowStage } from '@/lib/escrow/state-machine';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,6 @@ const checkoutSchema = z.object({
   methods: z.array(z.enum(['bank_transfer', 'card'])).optional(),
   successUrl: z.string().url().optional(),
   cancelUrl: z.string().url().optional(),
-  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 const ALLOWED_CHECKOUT_STATUSES = new Set<string>([
@@ -55,7 +54,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { orderId, currency, methods, successUrl, cancelUrl, idempotencyKey } = parsed.data;
+    const { orderId, currency, methods, successUrl, cancelUrl } = parsed.data;
 
     // 3. Fetch order using service role (after verifying auth)
     const { data: order, error: orderErr } = await supabaseAdmin
@@ -101,20 +100,35 @@ export async function POST(req: Request) {
 
     const amountMinor = Math.round(chargeMajor * 100);
     const normalizedCurrency = currency.toUpperCase();
-    const requestOrigin = req.headers.get('origin');
     const appBaseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
       process.env.NEXT_PUBLIC_CLIENT_URL ||
-      requestOrigin ||
-      'http://localhost:3000';
+      process.env.NEXT_PUBLIC_BASE_URL ||
+      'https://www.marketbridge.com.ng';
 
-    const resolvedSuccessUrl =
-      successUrl ?? `${appBaseUrl}/orders/${encodeURIComponent(order.id)}?payment=success`;
-    const resolvedCancelUrl =
-      cancelUrl ?? `${appBaseUrl}/marketplace`;
+    const defaultSuccessUrl = `${appBaseUrl.replace(/\/+$/, '')}/orders/${encodeURIComponent(order.id)}?payment=success`;
+    const defaultCancelUrl = `${appBaseUrl.replace(/\/+$/, '')}/marketplace`;
 
-    const idemKey =
-      idempotencyKey ?? harePayClient.generateIdempotencyKey('checkout', order.id);
+    const resolvedSuccessUrl = resolveTrustedRedirectUrl(successUrl, defaultSuccessUrl);
+    if (!resolvedSuccessUrl) {
+      return NextResponse.json(
+        { error: 'successUrl must belong to a trusted MarketBridge origin' },
+        { status: 400 }
+      );
+    }
+
+    const resolvedCancelUrl = resolveTrustedRedirectUrl(cancelUrl, defaultCancelUrl);
+    if (!resolvedCancelUrl) {
+      return NextResponse.json(
+        { error: 'cancelUrl must belong to a trusted MarketBridge origin' },
+        { status: 400 }
+      );
+    }
+
+    const idemKey = harePayClient.generateIdempotencyKey(
+      'checkout',
+      `${order.id}-${amountMinor}-${normalizedCurrency}`
+    );
 
     // 5. Create HarePay hosted checkout session
     const { data: session, idempotentReplayed } =

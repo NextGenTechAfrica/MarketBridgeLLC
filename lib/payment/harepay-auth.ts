@@ -125,3 +125,61 @@ export function deriveEscrowState(params: {
   if (refundedMinor > 0) return 'PARTIALLY_REFUNDED';
   return 'PAID_HELD';
 }
+
+const TRUSTED_EXACT_ORIGINS = new Set([
+  'https://marketbridge.com.ng',
+  'https://www.marketbridge.com.ng',
+]);
+
+function getConfiguredOrigins(): Set<string> {
+  const allowed = new Set(TRUSTED_EXACT_ORIGINS);
+  for (const raw of [process.env.NEXT_PUBLIC_APP_URL, process.env.NEXT_PUBLIC_CLIENT_URL, process.env.NEXT_PUBLIC_BASE_URL]) {
+    if (!raw?.trim()) continue;
+    try {
+      allowed.add(new URL(raw.trim()).origin);
+    } catch {
+      // Ignore malformed env value
+    }
+  }
+  return allowed;
+}
+
+/**
+ * Validates that a redirect URL (successUrl / cancelUrl) belongs to a trusted
+ * MarketBridge origin. Returns the normalized URL string, or null if untrusted.
+ */
+export function resolveTrustedRedirectUrl(
+  candidate: string | undefined,
+  fallback: string
+): string | null {
+  if (!candidate) {
+    return fallback;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+
+  const isLocalDev =
+    process.env.NODE_ENV !== 'production' &&
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+
+  if (isLocalDev) {
+    return parsed.toString();
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return null;
+  }
+
+  const allowedOrigins = getConfiguredOrigins();
+  if (allowedOrigins.has(parsed.origin)) {
+    return parsed.toString();
+  }
+
+  return null;
+}

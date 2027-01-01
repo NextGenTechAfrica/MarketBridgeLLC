@@ -14,7 +14,6 @@ import { rateLimit } from '@/lib/rate-limit';
 interface ReleaseRequestBody {
   amountMinor?: number;
   reason?: string;
-  idempotencyKey?: string;
 }
 
 interface OrderRow {
@@ -170,12 +169,10 @@ export async function POST(
 
     const currency = (typedOrder.harepay_currency || 'NGN').toUpperCase();
     const isPartial = releaseAmountMinor < remainingMinor;
-    const idempotencyKey =
-      body.idempotencyKey ??
-      harePayClient.generateIdempotencyKey(
-        'release',
-        `${orderId}-${Number(typedOrder.harepay_released_amount_minor ?? 0)}-${releaseAmountMinor}`
-      );
+    const idempotencyKey = harePayClient.generateIdempotencyKey(
+      'release',
+      `${orderId}-${Number(typedOrder.harepay_released_amount_minor ?? 0)}-${releaseAmountMinor}`
+    );
 
     // Execute HarePay payout to seller's bank account
     const { data: payout, status: httpStatus, idempotentReplayed } =
@@ -232,7 +229,7 @@ export async function POST(
       currency,
       idempotency_key: idempotencyKey,
       provider_ref: payoutRef,
-      status: payout?.status === 'completed' || payout?.status === 'succeeded' ? 'completed' : 'pending',
+      status: payout?.status === 'paid' ? 'completed' : payout?.status === 'failed' || payout?.status === 'returned' ? 'failed' : 'pending',
       reason: body.reason ?? (isPartial ? 'Admin partial release' : 'Delivery confirmed full release'),
       metadata: { harepay_http_status: httpStatus, idempotent_replayed: idempotentReplayed },
       created_at: now,

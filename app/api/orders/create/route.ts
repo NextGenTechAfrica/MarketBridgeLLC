@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -110,10 +111,38 @@ export async function POST(request: Request) {
       });
     }
 
-    const safeDiscount = Math.min(Math.max(0, coinsRedeemed), subtotal);
+    const safeDiscount = Math.floor(Math.min(Math.max(0, coinsRedeemed), subtotal));
     const totalAmount = Math.max(0, Number((subtotal - safeDiscount).toFixed(2)));
     if (totalAmount <= 0) {
       return NextResponse.json({ error: 'Order total must be greater than 0.' }, { status: 422 });
+    }
+
+    const orderId = crypto.randomUUID();
+
+    // 4. Atomically validate & deduct MarketCoins BEFORE creating the order
+    if (safeDiscount > 0) {
+      const { error: coinsError } = await supabaseAdmin.rpc('subtract_coins', {
+        user_id: user.id,
+        amount_to_subtract: safeDiscount,
+        trans_type: 'redeem_discount',
+        trans_desc: `MarketCoins redeemed on order ${orderId}`,
+        order_id: orderId,
+      });
+
+      if (coinsError) {
+        console.error('[orders/create] Atomic coin deduction failed:', coinsError);
+        const msg = coinsError.message || '';
+        const isInsufficient =
+          /insufficient|balance|invalid coin/i.test(msg);
+        return NextResponse.json(
+          {
+            error: isInsufficient
+              ? 'Insufficient MarketCoins balance for the requested discount.'
+              : 'Unable to verify and deduct MarketCoins balance.',
+          },
+          { status: isInsufficient ? 400 : 500 }
+        );
+      }
     }
 
     const primaryItem = resolvedItems[0];
@@ -130,10 +159,11 @@ export async function POST(request: Request) {
         coins_redeemed: safeDiscount,
       });
 
-    // 4. Create Order in public.orders (matches BACKEND_RESTORE_MASTER + HarePay migration)
+    // 5. Create Order in public.orders (matches BACKEND_RESTORE_MASTER + HarePay migration)
     const { data: order, error: orderError } = await supabaseAdmin
       .from('orders')
       .insert({
+        id: orderId,
         buyer_id: user.id,
         seller_id: primaryItem.dealer_id,
         listing_id: primaryItem.listing_id,
@@ -150,6 +180,19 @@ export async function POST(request: Request) {
       .single();
 
     if (orderError || !order) {
+      // Compensate deducted coins if order insertion fails
+      if (safeDiscount > 0) {
+        const { error: refundCoinErr } = await supabaseAdmin.rpc('add_coins', {
+          user_id: user.id,
+          amount_to_add: safeDiscount,
+          trans_type: 'redeem_refund',
+          trans_desc: `Reversal for failed order ${orderId}`,
+          order_id: orderId,
+        });
+        if (refundCoinErr) {
+          console.error('[orders/create] CRITICAL: Failed to compensate deducted coins:', refundCoinErr);
+        }
+      }
       console.error('[orders/create] Error creating order:', orderError);
       return NextResponse.json(
         { error: orderError?.message || 'Failed to create order record' },
@@ -157,7 +200,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // 5. Optional: record line items if order_items table exists
+    // 6. Optional: record line items if order_items table exists
     const { error: itemsError } = await supabaseAdmin.from('order_items').insert(
       resolvedItems.map((r) => ({
         order_id: order.id,
@@ -169,20 +212,6 @@ export async function POST(request: Request) {
 
     if (itemsError) {
       console.warn('[orders/create] Non-fatal: order_items insert skipped:', itemsError.message);
-    }
-
-    // 6. Optional: deduct MarketCoins if redeemed
-    if (safeDiscount > 0) {
-      const { error: coinsError } = await supabaseAdmin.rpc('subtract_coins', {
-        user_id: user.id,
-        amount_to_subtract: safeDiscount,
-        trans_type: 'redeem_discount',
-        trans_desc: `MarketCoins redeemed on order ${order.id}`,
-      });
-
-      if (coinsError) {
-        console.warn('[orders/create] Non-fatal: coin deduction skipped:', coinsError.message);
-      }
     }
 
     return NextResponse.json({

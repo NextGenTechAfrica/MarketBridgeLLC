@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { getAuthenticatedUser } from '@/lib/payment/harepay-auth';
 import { EscrowStage } from '@/lib/escrow/state-machine';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface DisputeRequestBody {
-  userId: string;
   reason: string;
   description: string;
   evidenceUrls?: string[];
@@ -27,6 +27,12 @@ export async function POST(
   try {
     const { id: orderId } = await params;
 
+    // ── 0. Authenticate caller via Supabase session cookie ────────────────
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     // ── Parse body ────────────────────────────────────────────────────────
     let body: DisputeRequestBody;
     try {
@@ -35,16 +41,28 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
 
-    const { userId, reason, description, evidenceUrls = [] } = body;
+    const { reason, description, evidenceUrls = [] } = body;
 
-    if (!userId) return NextResponse.json({ error: 'userId is required' }, { status: 400 });
-    if (!reason) return NextResponse.json({ error: 'reason is required' }, { status: 400 });
-    if (!description) return NextResponse.json({ error: 'description is required' }, { status: 400 });
+    if (!reason || typeof reason !== 'string' || reason.trim().length < 3) {
+      return NextResponse.json({ error: 'reason is required' }, { status: 400 });
+    }
+    if (!description || typeof description !== 'string' || description.trim().length < 5) {
+      return NextResponse.json({ error: 'description is required' }, { status: 400 });
+    }
 
-    const supabase = await createServerSupabaseClient();
+    const safeEvidenceUrls = Array.isArray(evidenceUrls)
+      ? evidenceUrls.filter((u): u is string => {
+          if (typeof u !== 'string') return false;
+          try {
+            return new URL(u).protocol === 'https:';
+          } catch {
+            return false;
+          }
+        })
+      : [];
 
     // ── 1. Fetch order with escrow transaction ─────────────────────────────
-    const { data: order, error: orderErr } = await supabase
+    const { data: order, error: orderErr } = await supabaseAdmin
       .from('orders')
       .select('*, escrow_transactions(*)')
       .eq('id', orderId)
@@ -59,12 +77,16 @@ export async function POST(
       status: string;
       buyer_id: string;
       seller_id: string;
+      payment_provider?: string | null;
+      harepay_currency?: string | null;
       escrow_transactions: Array<{ id: string; status: string }>;
     };
 
-    // ── 2. Authorization: only buyer or seller can raise a dispute ─────────
+    // ── 2. Authorization: only buyer, seller, or admin can raise a dispute ─
     const isParty =
-      typedOrder.buyer_id === userId || typedOrder.seller_id === userId;
+      typedOrder.buyer_id === user.id ||
+      typedOrder.seller_id === user.id ||
+      user.isAdmin;
     if (!isParty) {
       return NextResponse.json(
         { error: 'Only the buyer or seller can raise a dispute on this order' },
@@ -83,25 +105,26 @@ export async function POST(
     }
 
     // ── 4. Find least-busy admin to assign ───────────────────────────────
-    const assignedAdmin = await findLeastBusyAdmin(supabase);
+    const assignedAdmin = await findLeastBusyAdmin();
 
     // ── 5. Create dispute record ──────────────────────────────────────────
+    const now = new Date().toISOString();
     const disputeDeadline = new Date(
       Date.now() + 7 * 24 * 60 * 60 * 1000
     ).toISOString(); // 7 days
 
-    const { data: dispute, error: disputeErr } = await supabase
+    const { data: dispute, error: disputeErr } = await supabaseAdmin
       .from('disputes')
       .insert({
         order_id: orderId,
-        raised_by: userId,
-        reason,
-        description,
-        evidence_urls: evidenceUrls,
+        raised_by: user.id,
+        reason: reason.trim(),
+        description: description.trim(),
+        evidence_urls: safeEvidenceUrls,
         status: 'open',
         assigned_admin: assignedAdmin,
         deadline: disputeDeadline,
-        created_at: new Date().toISOString(),
+        created_at: now,
       })
       .select()
       .single();
@@ -119,21 +142,45 @@ export async function POST(
     // ── 6. Freeze escrow funds ────────────────────────────────────────────
     const escrowTx = typedOrder.escrow_transactions?.[0];
     if (escrowTx) {
-      await supabase
+      await supabaseAdmin
         .from('escrow_transactions')
         .update({ status: 'frozen' })
         .eq('id', escrowTx.id);
     }
 
-    // ── 7. Update order status ────────────────────────────────────────────
-    await supabase
+    // ── 7. Update order status AND activate HarePay payout hold ───────────
+    const { error: orderUpdateErr } = await supabaseAdmin
       .from('orders')
       .update({
         status: EscrowStage.DISPUTED,
         dispute_id: typedDispute.id,
-        updated_at: new Date().toISOString(),
+        harepay_dispute_hold: true,
+        harepay_dispute_hold_reason: reason.trim().slice(0, 500),
+        harepay_escrow_state: 'DISPUTED_HOLD',
+        updated_at: now,
       })
       .eq('id', orderId);
+
+    if (orderUpdateErr) {
+      console.error('Failed to activate dispute hold on order:', orderUpdateErr);
+      return NextResponse.json(
+        { error: 'Dispute created but failed to lock order payout hold' },
+        { status: 500 }
+      );
+    }
+
+    if (typedOrder.payment_provider === 'harepay') {
+      await supabaseAdmin.from('harepay_escrow_actions').insert({
+        order_id: orderId,
+        actor_id: user.id,
+        action_type: 'dispute_hold_placed',
+        currency: (typedOrder.harepay_currency || 'NGN').toUpperCase(),
+        status: 'completed',
+        reason: reason.trim().slice(0, 500),
+        metadata: { dispute_id: typedDispute.id, source: 'dispute_route' },
+        created_at: now,
+      });
+    }
 
     // ── 8. Notify all parties ─────────────────────────────────────────────
     const notifications = [
@@ -142,14 +189,14 @@ export async function POST(
         type: 'dispute_opened',
         message: `A dispute has been opened for order #${orderId}. An admin will review within 7 days.`,
         read: false,
-        created_at: new Date().toISOString(),
+        created_at: now,
       },
       {
         user_id: typedOrder.seller_id,
         type: 'dispute_opened',
         message: `A dispute has been raised on order #${orderId}. Please submit your evidence within 7 days.`,
         read: false,
-        created_at: new Date().toISOString(),
+        created_at: now,
       },
     ];
 
@@ -159,11 +206,11 @@ export async function POST(
         type: 'dispute_assigned',
         message: `New dispute assigned to you: order #${orderId}. Deadline: ${new Date(disputeDeadline).toLocaleDateString()}.`,
         read: false,
-        created_at: new Date().toISOString(),
+        created_at: now,
       });
     }
 
-    await supabase.from('notifications').insert(notifications);
+    await supabaseAdmin.from('notifications').insert(notifications);
 
     return NextResponse.json({
       success: true,
@@ -184,10 +231,8 @@ export async function POST(
  * Finds the active admin with the fewest open disputes assigned to them.
  * Returns null if no admins are available.
  */
-async function findLeastBusyAdmin(
-  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>
-): Promise<string | null> {
-  const { data: admins } = await supabase
+async function findLeastBusyAdmin(): Promise<string | null> {
+  const { data: admins } = await supabaseAdmin
     .from('users')
     .select('id')
     .in('role', ['admin', 'operations'])
@@ -196,7 +241,7 @@ async function findLeastBusyAdmin(
   if (!admins || admins.length === 0) return null;
 
   // Count open disputes per admin
-  const { data: openDisputes } = await supabase
+  const { data: openDisputes } = await supabaseAdmin
     .from('disputes')
     .select('assigned_admin')
     .eq('status', 'open')
