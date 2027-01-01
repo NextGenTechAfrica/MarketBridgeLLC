@@ -10,7 +10,7 @@
 
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { EscrowStage } from '@/lib/escrow/state-machine';
-import { deriveEscrowState } from '@/lib/payment/harepay-auth';
+import { calculateOrderFeeSplitMinor, recordPaymentHeldLedger } from '@/lib/payment/harepay-ledger';
 
 if (typeof window !== 'undefined') {
   throw new Error('lib/payment/harepay-webhook-handler.ts is server-only.');
@@ -120,6 +120,10 @@ export class HarePayWebhookHandler {
     const obj = (event.data?.object ?? event.data ?? {}) as Record<string, unknown>;
 
     switch (eventType) {
+      case 'payment_intent.created':
+        console.log(`[harepay-webhook] Observed payment_intent.created (${eventId})`);
+        return { duplicate: false, handled: true, eventId, eventType, note: 'Awaiting payment settlement' };
+
       case 'payment_intent.succeeded':
         return this.handlePaymentIntentSucceeded(eventId, eventType, obj);
 
@@ -128,8 +132,11 @@ export class HarePayWebhookHandler {
         return this.handlePaymentIntentFailed(eventId, eventType, obj);
 
       case 'refund.pending':
+      case 'refund.created':
       case 'refund.completed':
+      case 'refund.succeeded':
       case 'refund.rejected':
+      case 'refund.failed':
         return this.handleRefundLifecycle(eventId, eventType, obj);
 
       case 'payout.created':
@@ -140,6 +147,14 @@ export class HarePayWebhookHandler {
       case 'payout.failed':
       case 'payout.returned':
         return this.handlePayoutLifecycle(eventId, eventType, obj);
+
+      case 'settlement.paid':
+      case 'settlement.failed':
+      case 'settlement.held':
+      case 'balance.low':
+      case 'balance.updated':
+        console.log(`[harepay-webhook] Recorded operational event ${eventType} (${eventId})`);
+        return { duplicate: false, handled: true, eventId, eventType, note: `Operational event ${eventType} logged` };
 
       default:
         console.log(`[harepay-webhook] Unhandled event type: ${eventType} (${eventId})`);
@@ -170,7 +185,10 @@ export class HarePayWebhookHandler {
     // Resolve the order: prefer explicit metadata.order_id, fallback to checkout_id
     let order: {
       id: string;
+      seller_id: string | null;
       status: string;
+      platform_fee: number | null;
+      seller_receives: number | null;
       harepay_escrow_state: string | null;
       harepay_held_amount_minor: number | null;
       harepay_currency: string | null;
@@ -180,7 +198,7 @@ export class HarePayWebhookHandler {
     if (metaOrderId) {
       const { data } = await supabaseAdmin
         .from('orders')
-        .select('id, status, harepay_escrow_state, harepay_held_amount_minor, harepay_currency, amount')
+        .select('id, seller_id, status, platform_fee, seller_receives, harepay_escrow_state, harepay_held_amount_minor, harepay_currency, amount')
         .eq('id', metaOrderId)
         .maybeSingle();
       order = data;
@@ -189,7 +207,7 @@ export class HarePayWebhookHandler {
     if (!order && checkoutId) {
       const { data } = await supabaseAdmin
         .from('orders')
-        .select('id, status, harepay_escrow_state, harepay_held_amount_minor, harepay_currency, amount')
+        .select('id, seller_id, status, platform_fee, seller_receives, harepay_escrow_state, harepay_held_amount_minor, harepay_currency, amount')
         .eq('harepay_checkout_session_id', checkoutId)
         .maybeSingle();
       order = data;
@@ -268,6 +286,11 @@ export class HarePayWebhookHandler {
     }
 
     const heldAmountMinor = receivedAmountMinor;
+    const feeSplit = calculateOrderFeeSplitMinor(
+      heldAmountMinor,
+      order.platform_fee,
+      order.seller_receives
+    );
 
     const { error: updateErr } = await supabaseAdmin
       .from('orders')
@@ -278,6 +301,8 @@ export class HarePayWebhookHandler {
         harepay_checkout_session_id: checkoutId ?? undefined,
         harepay_escrow_state: 'PAID_HELD',
         harepay_held_amount_minor: heldAmountMinor,
+        harepay_platform_fee_minor: feeSplit.platformFeeMinor,
+        harepay_seller_payable_minor: feeSplit.sellerPayableMinor,
         harepay_currency: currency,
         updated_at: now,
       })
@@ -286,6 +311,16 @@ export class HarePayWebhookHandler {
     if (updateErr) {
       throw updateErr;
     }
+
+    // Balanced double-entry ledger: Debit harepay_clearing / Credit escrow_liability
+    await recordPaymentHeldLedger({
+      orderId: order.id,
+      sellerId: order.seller_id,
+      amountMinor: heldAmountMinor,
+      currency,
+      paymentIntentId,
+      eventId,
+    });
 
     // Audit action record (no payout triggered!)
     await supabaseAdmin.from('harepay_escrow_actions').insert({
@@ -366,90 +401,67 @@ export class HarePayWebhookHandler {
     obj: Record<string, unknown>
   ): Promise<HarePayWebhookProcessResult> {
     const refundId = typeof obj.id === 'string' ? obj.id : null;
-    const mappedStatus =
-      eventType === 'refund.completed'
+    const referenceActionId = typeof obj.reference === 'string' ? obj.reference : null;
+    const outcome: 'completed' | 'rejected' | 'failed' | 'pending' =
+      eventType === 'refund.completed' || eventType === 'refund.succeeded'
         ? 'completed'
         : eventType === 'refund.rejected'
-          ? 'failed'
-          : 'pending';
+          ? 'rejected'
+          : eventType === 'refund.failed'
+            ? 'failed'
+            : 'pending';
 
+    let existing: { id: string; order_id: string } | null = null;
     if (refundId) {
-      const { data: existing } = await supabaseAdmin
+      const { data } = await supabaseAdmin
         .from('harepay_escrow_actions')
-        .select('id, order_id, amount_minor, metadata')
+        .select('id, order_id')
         .eq('provider_ref', refundId)
         .maybeSingle();
-
-      if (!existing) {
-        return {
-          duplicate: false,
-          handled: true,
-          eventId,
-          eventType,
-          note: `No escrow action found for refund ${refundId}`,
-        };
-      }
-
-      const existingMetadata =
-        existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
-          ? (existing.metadata as Record<string, unknown>)
-          : {};
-
-      const mergedMetadata: Record<string, unknown> = {
-        ...existingMetadata,
-        last_webhook_event_id: eventId,
-        last_event_type: eventType,
-        ...(typeof obj.status === 'string' ? { harepay_status: obj.status } : {}),
-      };
-
-      await supabaseAdmin
+      existing = data;
+    }
+    if (!existing && referenceActionId) {
+      const { data } = await supabaseAdmin
         .from('harepay_escrow_actions')
-        .update({
-          status: mappedStatus,
-          metadata: mergedMetadata,
-        })
-        .eq('id', existing.id);
+        .select('id, order_id')
+        .eq('id', referenceActionId)
+        .maybeSingle();
+      existing = data;
+    }
 
-      // If HarePay rejected the refund, roll back refunded_amount_minor and derive accurate state
-      if (eventType === 'refund.rejected' && existing.order_id && existing.amount_minor) {
-        const { data: order } = await supabaseAdmin
-          .from('orders')
-          .select('harepay_refunded_amount_minor, harepay_held_amount_minor, harepay_released_amount_minor, harepay_dispute_hold')
-          .eq('id', existing.order_id)
-          .maybeSingle();
-
-        if (order) {
-          const nextRefunded = Math.max(
-            0,
-            Number(order.harepay_refunded_amount_minor ?? 0) - Number(existing.amount_minor)
-          );
-          const nextEscrowState = deriveEscrowState({
-            heldMinor: Number(order.harepay_held_amount_minor ?? 0),
-            releasedMinor: Number(order.harepay_released_amount_minor ?? 0),
-            refundedMinor: nextRefunded,
-            disputeHold: Boolean(order.harepay_dispute_hold),
-          });
-          await supabaseAdmin
-            .from('orders')
-            .update({
-              harepay_refunded_amount_minor: nextRefunded,
-              harepay_escrow_state: nextEscrowState,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', existing.order_id);
-        }
-      }
-
+    if (!existing) {
       return {
         duplicate: false,
         handled: true,
         eventId,
         eventType,
-        orderId: existing.order_id,
+        note: `No escrow action found for refund ${refundId ?? referenceActionId ?? 'unknown'}`,
       };
     }
 
-    return { duplicate: false, handled: true, eventId, eventType, note: 'No refund id on payload' };
+    const { error: finErr } = await supabaseAdmin.rpc('finalize_harepay_refund', {
+      p_action_id: existing.id,
+      p_outcome: outcome,
+      p_provider_ref: refundId,
+      p_event_id: eventId,
+      p_meta: {
+        last_webhook_event_id: eventId,
+        last_event_type: eventType,
+        ...(typeof obj.status === 'string' ? { harepay_status: obj.status } : {}),
+      },
+    });
+
+    if (finErr) {
+      throw new Error(`finalize_harepay_refund failed: ${finErr.message}`);
+    }
+
+    return {
+      duplicate: false,
+      handled: true,
+      eventId,
+      eventType,
+      orderId: existing.order_id,
+    };
   }
 
   private static async handlePayoutLifecycle(
@@ -458,37 +470,53 @@ export class HarePayWebhookHandler {
     obj: Record<string, unknown>
   ): Promise<HarePayWebhookProcessResult> {
     const payoutId = typeof obj.id === 'string' ? obj.id : null;
-    const mappedStatus =
-      eventType === 'payout.failed' || eventType === 'payout.returned'
+    const referenceActionId = typeof obj.reference === 'string' ? obj.reference : null;
+    const outcome: 'paid' | 'failed' | 'returned' | 'pending' =
+      eventType === 'payout.failed'
         ? 'failed'
-        : eventType === 'payout.created' || eventType === 'payout.held'
-          ? 'pending'
-          : 'completed';
+        : eventType === 'payout.returned'
+          ? 'returned'
+          : eventType === 'payout.created' || eventType === 'payout.held'
+            ? 'pending'
+            : 'paid';
 
+    let existing: { id: string; order_id: string } | null = null;
     if (payoutId) {
-      const { data: existing } = await supabaseAdmin
+      const { data } = await supabaseAdmin
         .from('harepay_escrow_actions')
-        .select('id, order_id, metadata')
+        .select('id, order_id')
         .eq('provider_ref', payoutId)
         .maybeSingle();
+      existing = data;
+    }
+    if (!existing && referenceActionId) {
+      const { data } = await supabaseAdmin
+        .from('harepay_escrow_actions')
+        .select('id, order_id')
+        .eq('id', referenceActionId)
+        .maybeSingle();
+      existing = data;
+    }
 
-      if (!existing) {
-        return {
-          duplicate: false,
-          handled: true,
-          eventId,
-          eventType,
-          note: `No escrow action found for payout ${payoutId}`,
-        };
-      }
+    if (!existing) {
+      return {
+        duplicate: false,
+        handled: true,
+        eventId,
+        eventType,
+        note: `No escrow action found for payout ${payoutId ?? referenceActionId ?? 'unknown'}`,
+      };
+    }
 
-      const existingMetadata =
-        existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
-          ? (existing.metadata as Record<string, unknown>)
-          : {};
+    const providerFeeMinor = extractAmountMinor({ amount: obj.fee }) ?? 0;
 
-      const mergedMetadata: Record<string, unknown> = {
-        ...existingMetadata,
+    const { error: finErr } = await supabaseAdmin.rpc('finalize_harepay_payout', {
+      p_action_id: existing.id,
+      p_outcome: outcome,
+      p_provider_ref: payoutId,
+      p_provider_fee_minor: providerFeeMinor,
+      p_event_id: eventId,
+      p_meta: {
         last_webhook_event_id: eventId,
         last_event_type: eventType,
         ...(typeof obj.status === 'string' ? { harepay_status: obj.status } : {}),
@@ -497,25 +525,19 @@ export class HarePayWebhookHandler {
           ? { failure_retryable: obj.failure_retryable }
           : {}),
         ...(typeof obj.failure_reason === 'string' ? { failure_reason: obj.failure_reason } : {}),
-      };
+      },
+    });
 
-      await supabaseAdmin
-        .from('harepay_escrow_actions')
-        .update({
-          status: mappedStatus,
-          metadata: mergedMetadata,
-        })
-        .eq('id', existing.id);
-
-      return {
-        duplicate: false,
-        handled: true,
-        eventId,
-        eventType,
-        orderId: existing.order_id,
-      };
+    if (finErr) {
+      throw new Error(`finalize_harepay_payout failed: ${finErr.message}`);
     }
 
-    return { duplicate: false, handled: true, eventId, eventType, note: 'No payout id on payload' };
+    return {
+      duplicate: false,
+      handled: true,
+      eventId,
+      eventType,
+      orderId: existing.order_id,
+    };
   }
 }

@@ -366,13 +366,87 @@ export const harePayClient = {
   },
 
   /**
-   * Fetch a checkout session by ID.
-   * GET /v1/checkout_sessions/{id}
+   * Cancel one of your own hosted checkout sessions server-to-server.
+   * POST /v1/checkout_sessions/{id}/cancel
    */
-  getCheckoutSession(sessionId: string): Promise<HarePayResult<HarePayCheckoutSessionResponse>> {
+  cancelCheckoutSession(
+    sessionId: string,
+    idempotencyKey?: string
+  ): Promise<HarePayResult<HarePayCheckoutSessionResponse>> {
     return harePayRequest<HarePayCheckoutSessionResponse>(
+      'POST',
+      `/v1/checkout_sessions/${encodeURIComponent(sessionId)}/cancel`,
+      { idempotencyKey }
+    );
+  },
+
+  /**
+   * List supported banks (code + name) for a bank picker.
+   * GET /v1/banks
+   */
+  listBanks(): Promise<HarePayResult<{ object?: string; data?: Array<{ code: string; name: string }> }>> {
+    return harePayRequest('GET', '/v1/banks');
+  },
+
+  /**
+   * List all HarePay merchant balances.
+   * GET /v1/balances
+   */
+  listBalances(): Promise<HarePayResult<{ object?: string; data?: Array<Record<string, unknown>> }>> {
+    return harePayRequest('GET', '/v1/balances');
+  },
+
+  /**
+   * Read auto-settlement settings and reserves.
+   * GET /v1/me/settlement
+   */
+  getSettlementSettings(): Promise<HarePayResult<Record<string, unknown>>> {
+    return harePayRequest('GET', '/v1/me/settlement');
+  },
+
+  /**
+   * List payment intents (read-only reconciliation).
+   * GET /v1/payment_intents
+   */
+  listPaymentIntents(limit = 50): Promise<HarePayResult<{ object?: string; data?: HarePayPaymentIntentResponse[] }>> {
+    return harePayRequest('GET', `/v1/payment_intents?limit=${encodeURIComponent(String(limit))}`);
+  },
+
+  /**
+   * List payouts (read-only reconciliation).
+   * GET /v1/payouts
+   */
+  listPayouts(limit = 50): Promise<HarePayResult<{ object?: string; data?: HarePayPayoutResponse[] }>> {
+    return harePayRequest('GET', `/v1/payouts?limit=${encodeURIComponent(String(limit))}`);
+  },
+
+  /**
+   * Fetch a single payout by ID.
+   * GET /v1/payouts/{id}
+   */
+  getPayout(payoutId: string): Promise<HarePayResult<HarePayPayoutResponse>> {
+    return harePayRequest<HarePayPayoutResponse>(
       'GET',
-      `/v1/checkout_sessions/${encodeURIComponent(sessionId)}`
+      `/v1/payouts/${encodeURIComponent(payoutId)}`
+    );
+  },
+
+  /**
+   * List refunds (read-only reconciliation).
+   * GET /v1/refunds
+   */
+  listRefunds(limit = 50): Promise<HarePayResult<{ object?: string; data?: HarePayRefundResponse[] }>> {
+    return harePayRequest('GET', `/v1/refunds?limit=${encodeURIComponent(String(limit))}`);
+  },
+
+  /**
+   * Fetch a single refund by ID.
+   * GET /v1/refunds/{id}
+   */
+  getRefund(refundId: string): Promise<HarePayResult<HarePayRefundResponse>> {
+    return harePayRequest<HarePayRefundResponse>(
+      'GET',
+      `/v1/refunds/${encodeURIComponent(refundId)}`
     );
   },
 
